@@ -5,8 +5,8 @@ const tokenFormat = /^[A-Za-z0-9_-]{43}$/;
 const encode = (bytes: Uint8Array) =>
   btoa(String.fromCharCode(...bytes))
     .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-const random = () => encode(crypto.getRandomValues(new Uint8Array(32)));
-const digest = async (value: string) =>
+export const random = () => encode(crypto.getRandomValues(new Uint8Array(32)));
+export const digest = async (value: string) =>
   encode(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))));
 
 function cookie(request: Request, name: string) {

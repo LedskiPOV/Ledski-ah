@@ -20,6 +20,10 @@ import {
   type Snapshot,
   type Hit,
 } from "../lib/market";
+import {
+  addonIdentity, addonKey, mergeUpload, readUpload, withLive,
+  type Acks, type Live,
+} from "./addon";
 import { currentProfile, loginAvailable } from "./auth";
 import { validProfessions } from "../lib/professions";
 import { reminderAt, visitCheck, osloWhen } from "../lib/visit-check";
@@ -207,30 +211,48 @@ async function deliver(
   return res.status;
 }
 type Monitor = { event: Hit[]; prices: Record<number, string>; at: number };
-async function scan(
-  env: Cloudflare.Env,
-  h: House,
-  prefs: Prefs,
-  scope: string,
-) {
+type Row = { key: string; data: string; at: number };
+async function records(db: D1Database, ...keys: string[]) {
+  const rows = await db.prepare(
+    "SELECT key,data,at FROM records WHERE key IN (" + keys.map(() => "?").join(",") + ")",
+  ).bind(...keys).all<Row>();
+  return keys.map((key) => rows.results.find((row) => row.key === key));
+}
+const unchanged = "COALESCE((SELECT at FROM records WHERE key=?),0)=?";
+const revisionAfter = (row?: Row) => Math.max(Date.now(), (row?.at ?? 0) + 1);
+
+async function scan(env: Cloudflare.Env, h: House, scope: string) {
   const db = env.DB,
     key = h.key,
-    k = "monitor." + scope + key;
-  const old = (await get<Monitor>(db, k)) ?? { event: [], prices: {}, at: 0 };
-  const snap = await loadMarket(db, h);
-  if (Date.now() - snap.at > 2 * H) return { key, stale: true, events: [] };
+    k = "monitor." + scope + key,
+    prefKey = "prefs." + scope + key,
+    liveKey = "live." + scope + key;
+  const [pref, monitor, live] = await records(db, prefKey, k, liveKey);
+  if (!pref) return { key, events: [] };
+  const prefs: Prefs = JSON.parse(pref.data);
+  if (!Object.keys(prefs.watch).length) return { key, events: [] };
+  const old: Monitor = monitor ? JSON.parse(monitor.data) : { event: [], prices: {}, at: 0 };
+  const base = await loadMarket(db, h);
+  const snap = withLive(base, live && JSON.parse(live.data));
+  const stale = Date.now() - snap.at > 2 * H;
+  if (stale && !Object.keys(prefs.watch).some((id) => snap.quotes[+id]?.live))
+    return { key, stale: true, events: [] };
   const now: Monitor = { at: snap.at, event: old.event, prices: {} };
   const events: Hit[] = [],
     missing: number[] = [];
   for (const [num, r] of Object.entries(prefs.watch)) {
     const id = Number(num),
-      price = snap.quotes[id]?.ask;
-    if (!price) {
+      quote = snap.quotes[id],
+      price = quote?.ask,
+      at = quote?.live ?? snap.at;
+    now.at = Math.max(now.at, at);
+    if (!price || (stale && !quote.live)) {
       if (old.prices[id]) now.prices[id] = old.prices[id];
       continue;
     }
     try {
-      const avg = await history(db, snap, id)
+      // History is shared. Never append a private price to it.
+      const avg = await history(db, base, id)
         .then((h) => reference(h.points))
         .catch(() => null);
       const kind = signal(r, price, avg, !!byId[id].quest);
@@ -248,14 +270,23 @@ async function scan(
       }
       now.prices[id] = kind;
       if (old.prices[id] !== kind)
-        events.push({ id, kind, price, avg, at: snap.at, key });
+        events.push({ id, kind, price, avg, at, key });
     } catch {
       missing.push(id);
       if (old.prices[id]) now.prices[id] = old.prices[id];
     }
   }
-  now.event = [...events, ...old.event].slice(0, 50);
-  await put(db, k, now);
+  now.event = [...events, ...old.event].sort((a, b) => b.at - a.at).slice(0, 50);
+  const data = JSON.stringify(now);
+  if (data !== monitor?.data) {
+    // Only the check that still owns these revisions may record and send alerts.
+    const claimed = await db.prepare(
+      "INSERT OR REPLACE INTO records(key,data,at) SELECT ?,?,? WHERE " +
+        [unchanged, unchanged, unchanged].join(" AND ") + " RETURNING at",
+    ).bind(k, data, revisionAfter(monitor),
+      k, monitor?.at ?? 0, prefKey, pref.at, liveKey, live?.at ?? 0).first();
+    if (!claimed) return { key, events: [] };
+  }
   let delivered = 0;
   const lines = events.map(
     (e) =>
@@ -296,7 +327,7 @@ async function scan(
     checked: Object.keys(prefs.watch).length,
     missing,
     delivered,
-    at: snap.at,
+    at: now.at,
     events: lines,
   };
 }
@@ -328,10 +359,10 @@ function valid(p: Prefs) {
         Number.isFinite(r.pct) &&
         r.pct >= 1 &&
         r.pct <= 99 &&
-        (!r.low || !r.high || r.low < r.high) &&
         [r.low, r.high].every(
           (x) => x === undefined || (Number.isSafeInteger(x) && x > 0),
-        ),
+        ) &&
+        (!r.low || !r.high || r.low < r.high),
     )
   );
 }
@@ -352,7 +383,7 @@ export async function runChecks(env: Cloudflare.Env) {
     const house = markets.find((m) => m.key === market);
     const p: Prefs = JSON.parse(row.data);
     if (house && Object.keys(p.watch).length) {
-      const result = await scan(env, house, p, scope).catch(() => ({
+      const result = await scan(env, house, scope).catch(() => ({
         key: house.key,
         error: "Feed unavailable",
       }));
@@ -466,51 +497,164 @@ export async function runReminders(env: Cloudflare.Env, now = Date.now()) {
   return sent;
 }
 
-export async function api(req: Request, env: Cloudflare.Env) {
+// The web app and the helper both save against the revision they read.
+// In a sync batch, changes() gates each write on the preceding one succeeding.
+function preferenceWrites(
+  db: D1Database, scope: string, row: Row | undefined, prev: Prefs,
+  p: Prefs, revision: number, guarded = false,
+) {
+  const key = "prefs." + scope;
+  const write = row
+    ? db.prepare(
+        "UPDATE records SET data=?, at=? WHERE key=? AND at=?" +
+          (guarded ? " AND changes()=1" : ""),
+      ).bind(JSON.stringify(p), revision, key, row.at)
+    : db.prepare(
+        "INSERT OR IGNORE INTO records(key,data,at) SELECT ?,?,?" +
+          (guarded ? " WHERE changes()=1" : ""),
+      ).bind(key, JSON.stringify(p), revision);
+  const ids = new Set([...Object.keys(prev.watch), ...Object.keys(p.watch)]);
+  const paths = [...ids].filter((id) =>
+    JSON.stringify(p.watch[+id]) !== JSON.stringify(prev.watch[+id]),
+  ).map((id) => "$.prices." + id);
+  if (!paths.length) return [write];
+  // Clear only the changed rules, without reading and rewriting unrelated events.
+  const reset = db.prepare(
+    "UPDATE records SET data=json_remove(data," + paths.map(() => "?").join(",") +
+      "), at=max(at+1,?) WHERE key=? AND changes()=1",
+  ).bind(...paths, Date.now(), "monitor." + scope);
+  return [write, reset];
+}
+
+const addonEmpty: Prefs = { ...empty, modes: {}, kits: [], professions: {} };
+const invalidKey = () => json({ error: "Invalid key" }, 401);
+
+async function sync(
+  req: Request, env: Cloudflare.Env, ctx: ExecutionContext, h: House,
+  identity: NonNullable<Awaited<ReturnType<typeof addonIdentity>>>,
+) {
+  const { profile, hash, last_sync } = identity;
+  const db = env.DB, scope = profile + "." + h.key;
+  const prefKey = "prefs." + scope, ackKey = "addon." + scope, liveKey = "live." + scope;
+  if (req.method === "GET") {
+    const [row, ack, monitor] = await records(db, prefKey, ackKey, "monitor." + scope);
+    const prefs: Prefs = row ? JSON.parse(row.data) : addonEmpty;
+    const averages: Record<number, number> = {};
+    const ids = Object.keys(prefs.watch).map(Number);
+    if (ids.length) {
+      const snap = await loadMarket(db, h);
+      await Promise.all(ids.map(async (id) => {
+        const avg = await history(db, snap, id).then((r) => reference(r.points)).catch(() => null);
+        if (avg !== null) averages[id] = avg;
+      }));
+    }
+    const at = Date.now();
+    if (last_sync === null || last_sync <= at - 60000)
+      await db.prepare(
+        "UPDATE addon_keys SET last_sync=? WHERE digest=? AND (last_sync IS NULL OR last_sync<=?)",
+      ).bind(at, hash, at - 60000).run();
+    const state: Monitor | undefined = monitor && JSON.parse(monitor.data);
+    return json({
+      version: 1, market: h.key, label: h.label, at, revision: row?.at ?? 0,
+      prefs, averages,
+      events: (state?.event ?? []).sort((a, b) => b.at - a.at).slice(0, 50),
+      ack: Object.fromEntries(ack ? JSON.parse(ack.data) : []),
+    });
+  }
+
+  const upload = await readUpload(req, h.key);
+  if (typeof upload === "number") return json({ error: "Invalid upload" }, upload);
+  const items = Object.keys(upload.items).length;
+  for (let attempt = 0; attempt <= 3; attempt++) {
+    const [row, ack, live] = await records(db, prefKey, ackKey, liveKey);
+    const prev: Prefs = row ? JSON.parse(row.data) : addonEmpty;
+    const acks: Acks = ack ? JSON.parse(ack.data) : [];
+    const prices: Live = live ? JSON.parse(live.data) : { items: {} };
+    const next = mergeUpload(upload, prev, acks, prices, valid);
+    const changed = JSON.stringify(prev) !== JSON.stringify(next.prefs);
+    const revision = changed ? revisionAfter(row) : (row?.at ?? 0);
+    // D1 batches roll back on an error, but a revision mismatch is a successful
+    // zero-row update. Guard every statement so a lost race also saves nothing.
+    const writes = [db.prepare(
+      "UPDATE addon_keys SET last_sync=? WHERE digest=? AND " +
+        [unchanged, unchanged, unchanged].join(" AND "),
+    ).bind(Date.now(), hash, prefKey, row?.at ?? 0, ackKey, ack?.at ?? 0, liveKey, live?.at ?? 0)];
+    const save = (key: string, old: Row | undefined, data: unknown) => {
+      const value = JSON.stringify(data);
+      if (value !== old?.data)
+        writes.push(db.prepare(
+          "INSERT OR REPLACE INTO records(key,data,at) SELECT ?,?,? WHERE changes()=1",
+        ).bind(key, value, revisionAfter(old)));
+    };
+    save(ackKey, ack, next.acks);
+    if (items || live) save(liveKey, live, next.live);
+    if (changed)
+      writes.push(...preferenceWrites(db, scope, row, prev, next.prefs, revision, true));
+    const [result] = await db.batch(writes);
+    if (!result.meta.changes) {
+      if (!(await addonIdentity(req, db))) return invalidKey();
+      continue;
+    }
+    if (items) ctx.waitUntil(scan(env, h, profile + "."));
+    return json({ ok: true, revision, ack: next.ack, items });
+  }
+  return json({ error: "List changed. Reload and retry." }, 409);
+}
+
+export async function api(req: Request, env: Cloudflare.Env, ctx: ExecutionContext) {
   try {
     const db = env.DB,
       url = new URL(req.url),
       q = url.searchParams,
       path = url.pathname;
-    const h = markets.find((m) => m.key === (q.get("market") || defaultKey));
+    const post = req.method === "POST";
+    const remove = path === "/api/addon/key" && req.method === "DELETE";
+    if (!post && !remove && req.method !== "GET") return json({}, 405);
+    const syncing = path === "/api/addon/sync";
+    const identity = syncing ? await addonIdentity(req, db) : null;
+    if (syncing && !identity) return invalidKey();
+    const market = q.get("market") || (syncing && post ? null : defaultKey);
+    const h = markets.find((m) => m.key === market);
     if (!h) return json({ error: "Invalid auction house" }, 400);
-    const key = h.key,
-      post = req.method === "POST";
+    const key = h.key;
     if (
-      post &&
-      (!req.headers.get("content-type")?.startsWith("application/json") ||
-        req.headers.get("sec-fetch-site") === "cross-site")
+      ((post || remove) && req.headers.get("sec-fetch-site") === "cross-site") ||
+      (post && path !== "/api/addon/key" && !req.headers.get("content-type")?.startsWith("application/json"))
     )
       return json({ error: "Invalid request" }, 403);
-    if (!post && req.method !== "GET") return json({}, 405);
+    if (identity) return await sync(req, env, ctx, h, identity);
     if (path === "/api/session" && !post) {
       return json({
         profile: await currentProfile(req, env),
         loginAvailable: loginAvailable(env),
       });
     }
-    if (path === "/api/market") return json(await loadMarket(db, h));
+    if (path === "/api/market") {
+      const profile = await currentProfile(req, env);
+      const snap = await loadMarket(db, h);
+      if (profile === "guest") return json(snap);
+      const live = await get<Live>(db, "live." + profile + "." + key);
+      return json(withLive(snap, live ?? undefined));
+    }
     if (path === "/api/history") {
       const id = Number(q.get("id"));
       if (!byId[id]) return json({}, 400);
       const s = await loadMarket(db, h);
       return json(await history(db, s, id));
     }
-    if (path !== "/api/preferences" && path !== "/api/device")
+    if (path !== "/api/preferences" && path !== "/api/device" && path !== "/api/addon/key")
       return json({}, 404);
     const profile = await currentProfile(req, env);
     if (profile === "guest") return json({ error: "Sign in first" }, 401);
     // Prevent an old tab from saving its open kit into a newly signed-in account.
     if (req.headers.get("X-Ledski-Profile") !== profile)
       return json({ error: "Account changed" }, 409);
+    if (path === "/api/addon/key") return json(await addonKey(db, profile, req.method));
     const scope = profile + ".";
     if (path === "/api/preferences") {
       const prefsKey = "prefs." + scope + key;
-      const row = await db
-        .prepare("SELECT data,at FROM records WHERE key=?")
-        .bind(prefsKey)
-        .first<{ data: string; at: number }>();
-      const prev: Prefs | null = row ? JSON.parse(row.data) : null;
+      const [row] = await records(db, prefsKey);
+      const prev: Prefs = row ? JSON.parse(row.data) : empty;
       if (post) {
         const p = (await req.json()) as Prefs;
         if (!valid(p))
@@ -522,35 +666,14 @@ export async function api(req: Request, env: Cloudflare.Env) {
           json({ error: "List changed. Reload and retry." }, 409);
         if (expected !== null && expected !== String(row?.at ?? 0))
           return conflict();
-        const revision = Math.max(Date.now(), (row?.at ?? 0) + 1);
-        const write = row
-          ? db
-              .prepare(
-                "UPDATE records SET data=?, at=? WHERE key=? AND at=? RETURNING at",
-              )
-              .bind(JSON.stringify(p), revision, prefsKey, row.at)
-          : db
-              .prepare(
-                "INSERT OR IGNORE INTO records(key,data,at) VALUES(?,?,?) RETURNING at",
-              )
-              .bind(prefsKey, JSON.stringify(p), revision);
-        if (!(await write.first())) return conflict();
-        if (prev && JSON.stringify(prev.watch) !== JSON.stringify(p.watch)) {
-          const state = await get<Monitor>(db, "monitor." + scope + key);
-          if (state) {
-            for (const id in state.prices)
-              if (
-                JSON.stringify(p.watch[id]) !== JSON.stringify(prev.watch[id])
-              )
-                delete state.prices[id];
-            await put(db, "monitor." + scope + key, state);
-          }
-        }
+        const revision = revisionAfter(row);
+        const [result] = await db.batch(preferenceWrites(db, scope + key, row, prev, p, revision));
+        if (!result.meta.changes) return conflict();
         return json({ saved: true, revision });
       }
       const monitor = await get<Monitor>(db, "monitor." + scope + key);
       return json({
-        prefs: prev ?? empty,
+        prefs: prev,
         revision: row?.at ?? 0,
         events: monitor?.event || [],
         lastCheck: monitor?.at || null,

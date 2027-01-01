@@ -1,0 +1,1 @@
+CREATE TABLE addon_keys (digest TEXT PRIMARY KEY NOT NULL, profile TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL, last_sync INTEGER);

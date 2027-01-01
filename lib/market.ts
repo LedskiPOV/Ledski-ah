@@ -55,6 +55,7 @@ export const markets = ["eu", "us"].flatMap((region) =>
 );
 export type House = (typeof markets)[number];
 export type Quote = {
+  live?: number;
   ask: number | null;
   qty: number | null;
   depth: number | null;

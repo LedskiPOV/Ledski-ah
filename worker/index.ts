@@ -2,10 +2,10 @@ import { api, runChecks, runReminders } from "./auctions";
 import { auth } from "./auth";
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     if (pathname.startsWith("/auth/")) return auth(request, env);
-    if (pathname.startsWith("/api/")) return api(request, env);
+    if (pathname.startsWith("/api/")) return api(request, env, ctx);
     return new Response("Not found", { status: 404 });
   },
   async scheduled(controller, env) {

@@ -1,7 +1,9 @@
 "use client";
-import { useEffect, useState, type ReactNode } from "react";
-import { Check, Cloud, MonitorSmartphone } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Check, Cloud, Copy, Gamepad2, MonitorSmartphone } from "lucide-react";
 import { InstallApp } from "./install";
+import { Dialog } from "./character";
+import { time } from "../lib/market";
 import styles from "./account.module.css";
 
 export type AccountState = { profile: string; loginAvailable: boolean };
@@ -18,6 +20,125 @@ export function DiscordAccess({ profile, loginAvailable }: AccountState) {
     <a className={styles.login} href="/auth/login">
       Sign in with <strong>Discord</strong>
     </a>
+  );
+}
+
+type AddonStatus = { connected: boolean; lastSync: number | null };
+
+function Addon({ profile }: { profile: string }) {
+  const [status, setStatus] = useState<AddonStatus | null>();
+  const [busy, setBusy] = useState(false);
+  const [error, fail] = useState("");
+  const [confirm, ask] = useState<"New key" | "Disconnect">();
+  const [key, show] = useState("");
+  const [copied, setCopied] = useState("");
+  const field = useRef<HTMLTextAreaElement>(null);
+  const headers = { "X-Ledski-Profile": profile, "Content-Type": "application/json" };
+
+  useEffect(() => {
+    if (busy) return;
+    let serial = 0;
+    const check = async () => {
+      if (document.hidden) return;
+      const n = ++serial;
+      try {
+        const res = await fetch("/api/addon/key", { headers, cache: "no-store" });
+        if (!res.ok) throw Error();
+        const data = (await res.json()) as AddonStatus;
+        if (n === serial) setStatus(data);
+      } catch {
+        if (n === serial) setStatus(null);
+      }
+    };
+    void check();
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("focus", check);
+    return () => {
+      serial++;
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("focus", check);
+    };
+  }, [profile, busy]);
+
+  const change = async () => {
+    const method = confirm === "Disconnect" ? "DELETE" : "POST";
+    ask(undefined);
+    setBusy(true);
+    fail("");
+    try {
+      const res = await fetch("/api/addon/key", { method, headers });
+      if (!res.ok) throw Error();
+      const data = (await res.json()) as { key?: string };
+      setStatus({ connected: !!data.key, lastSync: null });
+      setCopied("");
+      show(data.key || "");
+    } catch {
+      fail("Couldn’t update the addon. Refresh and try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(key);
+      setCopied("Copied");
+    } catch {
+      field.current?.focus();
+      field.current?.select();
+      setCopied("Copy the selected key manually.");
+    }
+  };
+
+  let label = "Checking connection…";
+  if (status === null) label = "Couldn’t check connection. Refresh to retry.";
+  else if (status?.connected)
+    label = "Connected · " + (status.lastSync ? "last sync " + time(status.lastSync) : "not synced yet");
+  else if (status) label = "Not connected";
+
+  return (
+    <div className={styles.addon}>
+      <div className={styles.status}>
+        <Gamepad2 size={19} />
+        <div>
+          <strong>WoW addon</strong>
+          <small role="status">{error || label}</small>
+        </div>
+      </div>
+      <div className={styles.actions}>
+        {status?.connected ? (
+          <>
+            <button className="soft" disabled={busy} onClick={() => ask("New key")}>New key</button>
+            <button className="soft" disabled={busy} onClick={() => ask("Disconnect")}>Disconnect</button>
+          </>
+        ) : (
+          <button className="soft" disabled={busy || !status} onClick={change}>Connect addon</button>
+        )}
+      </div>
+      {confirm && (
+        <Dialog title={confirm === "Disconnect" ? "Disconnect addon?" : "Create a new key?"} close={() => ask(undefined)}>
+          <div className="dialog-body">
+            <p>The old key will stop working immediately.</p>
+            <div className="row split">
+              <button className="soft" onClick={() => ask(undefined)}>Cancel</button>
+              <button className="primary" onClick={change}>{confirm}</button>
+            </div>
+          </div>
+        </Dialog>
+      )}
+      {key && (
+        <Dialog title="WoW addon" close={() => show("")}>
+          <div className="dialog-body">
+            <p>Paste this key into the LedskiAH helper on your PC. It is shown only once.</p>
+            <textarea ref={field} aria-label="Addon key" readOnly rows={2} value={key}
+              spellCheck={false} onFocus={(e) => e.currentTarget.select()} />
+            <button className="primary wide" onClick={copy}>
+              <Copy size={17} /> Copy key
+            </button>
+            {copied && <p className="small" role="status">{copied}</p>}
+          </div>
+        </Dialog>
+      )}
+    </div>
   );
 }
 
@@ -48,6 +169,7 @@ export function Account({ profile, loginAvailable }: AccountState) {
         )}
         <InstallApp />
       </div>
+      {!guest && <Addon profile={profile} />}
     </section>
   );
 }

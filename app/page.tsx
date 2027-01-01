@@ -122,10 +122,9 @@ function Detail({
   const q = snap.quotes[it.id],
     tracking = !!p.watch[it.id],
     inList = p.bag[it.id];
-  const [n, change] = useState(inList || 1),
-    [mode, setMode] = useState(
-      it.quest ? 1 : (p.modes?.[it.id] ?? 0),
-    );
+  const [draft, setDraft] = useState<{ n: number; mode: number }>();
+  const n = draft?.n ?? (inList || 1);
+  const mode = draft?.mode ?? (it.quest ? 1 : (p.modes?.[it.id] ?? 0));
   const slots = useMemo(() => timing(h?.points || []), [h]);
   const [showCost, setCost] = useState(false);
   const [warning, warn] = useState<ReturnType<typeof premium>>();
@@ -142,6 +141,7 @@ function Detail({
     bag[id] = id === it.id ? n : Math.max(n, bag[id] || 0);
     modes[id] = mode;
     save({ ...p, bag, modes });
+    setDraft(undefined);
     notify("Raid list updated · " + bag[id] + " × " + byId[id].name);
   };
   const diff = pct(q.ask, q.open);
@@ -194,6 +194,7 @@ function Detail({
             <strong>
               <Price n={q.ask} />
             </strong>
+            {q.live && <small>Your scan {time(q.live)}</small>}
           </div>
           <div>
             <small>Market value</small>
@@ -266,9 +267,9 @@ function Detail({
           <Compare
             it={it}
             n={n}
-            change={change}
+            change={(n) => setDraft({ n, mode })}
             mode={mode}
-            setMode={setMode}
+            setMode={(mode) => setDraft({ n, mode })}
             open={open}
             snap={snap}
           />
@@ -409,9 +410,11 @@ function Companion({ profile, loginAvailable }: AccountState) {
     };
     const interval = setInterval(tick, 60000);
     document.addEventListener("visibilitychange", sync);
+    if (!guest) window.addEventListener("focus", sync);
     return () => {
       clearInterval(interval);
       document.removeEventListener("visibilitychange", sync);
+      window.removeEventListener("focus", sync);
     };
   }, []);
   useEffect(() => {
@@ -458,7 +461,9 @@ function Companion({ profile, loginAvailable }: AccountState) {
         log(r.events || []);
         key(r.publicKey);
         checked(r.lastCheck || 0);
-        if (count.current === n) {
+        // A quantity commits on blur. Leave open editors on their original revision.
+        const editing = document.querySelector('dialog[open], [role="dialog"], .stepper input:focus');
+        if (count.current === n && (!ready || !editing)) {
           revisions.current[market] = r.revision;
           update(r.prefs);
           enable(true);
@@ -932,7 +937,10 @@ function Companion({ profile, loginAvailable }: AccountState) {
                         <span className="identity">
                           <Icon i={i} />
                           <span className="grow">
-                            <strong>{i.name}</strong>
+                            <strong>
+                              {q.live && <i className="scan-dot" role="img" aria-label="Your scan" />}
+                              {i.name}
+                            </strong>
                             <small>{subtitle(i)}</small>
                           </span>
                         </span>

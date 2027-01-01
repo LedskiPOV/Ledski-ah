@@ -1,10 +1,15 @@
 .strip,
+.addon,
 .actions,
 .status {
   display: flex;
   align-items: center;
 }
-.strip {
+.addon {
+  flex-basis: 100%;
+}
+.strip,
+.addon {
   gap: 10px 20px;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -78,7 +83,8 @@
   }
 }
 @media (max-width: 610px) {
-  .strip {
+  .strip,
+  .addon {
     gap: 12px;
   }
   .actions {
