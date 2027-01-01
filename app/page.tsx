@@ -2,7 +2,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import {
   ChartNoAxesCombined,
-  CalendarClock,
+  TrendingUp,
   Bell,
   Star,
   Backpack,
@@ -67,8 +67,8 @@ import { Account, DiscordAccess, Session, type AccountState } from "./account";
 import { CharacterButton, CharacterPicker, Dialog, Welcome } from "./character";
 import { kitDefaults, presetById, type Preset } from "../lib/kits";
 
-const tabs = ["Market", "Planner", "Raid list", "Alerts"];
-const icons = [ChartNoAxesCombined, CalendarClock, ShoppingBasket, Bell];
+const tabs = ["Market", "Profit", "Raid list", "Alerts"];
+const icons = [ChartNoAxesCombined, TrendingUp, ShoppingBasket, Bell];
 const categories = [...new Set(items.map((i) => i.category))];
 const alias: Record<number, string> = {
   10646: "sapper gsc",
@@ -385,7 +385,7 @@ function Companion({ profile, loginAvailable }: AccountState) {
     }
     if (params.get("tab") === "raid") setTab(2);
     if (params.get("tab") === "alerts") setTab(3);
-    if (params.get("tab") === "planner") setTab(1);
+    if (params.get("tab") === "profit" || params.get("tab") === "planner") setTab(1);
     const id = Number(params.get("item"));
     if (byId[id]) {
       select(byId[id]);
@@ -601,7 +601,7 @@ function Companion({ profile, loginAvailable }: AccountState) {
     window.scrollTo(0, 0);
   };
   const plan = (s: Slot, sell: boolean) => {
-    setSel({ day: s.day, hour: s.hour, mode: "Pick a time", sell });
+    setSel({ day: s.day, hour: s.hour, mode: "Pick a time", sell, guide: true });
     change(1);
   };
   const rows = useMemo(() => {
@@ -709,7 +709,10 @@ function Companion({ profile, loginAvailable }: AccountState) {
                 <button
                   key={j}
                   className={tab === j ? "current" : ""}
-                  onClick={() => change(j)}
+                  onClick={() => {
+                    if (j === 1) setSel({ ...sel, guide: false });
+                    change(j);
+                  }}
                 >
                   <I size={19} />
                   {label}
@@ -760,7 +763,7 @@ function Companion({ profile, loginAvailable }: AccountState) {
           <div>
             <h1>
               {
-                ["Auction House", "Trade planner", "Raid list", "Price alerts"][
+                ["Auction House", "Profit", "Raid list", "Price alerts"][
                   tab
                 ]
               }
@@ -998,6 +1001,15 @@ function Companion({ profile, loginAvailable }: AccountState) {
           </div>
         ) : tab === 1 ? (
           <>
+            <Planner
+              {...shared}
+              ids={planner}
+              sel={sel}
+              choose={setSel}
+              hist={currentHistory}
+              stale={stale}
+              now={now}
+            />
             <button className="panel plan-kits row" onClick={() => change(2)}>
               <Backpack size={21} className="gold" />
               <span className="grow">
@@ -1008,14 +1020,6 @@ function Companion({ profile, loginAvailable }: AccountState) {
                 {p.kits?.length ? "My kits" : "Get started"}
               </span>
             </button>
-            <Planner
-              {...shared}
-              ids={planner}
-              sel={sel}
-              choose={setSel}
-              hist={currentHistory}
-              stale={stale}
-            />
           </>
         ) : tab === 2 ? (
           <Bag
@@ -1112,8 +1116,8 @@ function Companion({ profile, loginAvailable }: AccountState) {
             <p>
               Red means the buyout fell over 24 hours. Green means it rose. Use
               the comparison with the 14-day average to see how today's price
-              compares with usual. The planner colors buying opportunities green
-              and selling opportunities red.
+              compares with usual. Profit compares the current buyout to a future sale,
+              subtracting the 5% AH cut. Select a trade to compare times and quantities.
             </p>
             <h3>Prices and history</h3>
             <p>
@@ -1125,7 +1129,7 @@ function Companion({ profile, loginAvailable }: AccountState) {
             </p>
             <h3>Trading times</h3>
             <p>
-              Oslo time. The planner compares the same weekday and hour in both
+              Oslo time. Profit compares the same weekday and hour in both
               weeks, including the hours immediately before and after. It
               adjusts for the median weekly change and only flags patterns when
               both weeks and a neighboring hour agree. Listed prices and
@@ -1135,7 +1139,7 @@ function Companion({ profile, loginAvailable }: AccountState) {
             <p>
               New lists buy finished items. Save learned recipes in Raid list → Professions
               to craft only when cheaper. Manual crafting may require someone else. Vendor
-              supplies use undiscounted prices per unit. Fees, deposits, travel,
+              supplies use undiscounted prices per unit. Crafting margins include the 5% AH cut. Deposits, travel,
               procs and leftover resale are excluded.
             </p>
             <p>

@@ -22,7 +22,9 @@ import {
   type Prefs,
   type History,
 } from "../lib/market";
-import { timing, type Slot } from "../lib/timing";
+import { Profit } from "./profit";
+import { afterCut } from "../lib/profit";
+import { timing } from "../lib/timing";
 import {
   breakdown,
   methods,
@@ -46,6 +48,7 @@ export type Shared = {
   open: (i: Item) => void;
 };
 export type Selection = {
+  guide?: boolean;
   day: number;
   hour: number;
   sell: boolean;
@@ -60,7 +63,9 @@ export function Planner({
   sel,
   choose,
   stale,
+  now,
 }: Shared & {
+  now: number;
   hist: Record<number, History>;
   ids: number[];
   sel: Selection;
@@ -87,6 +92,35 @@ export function Planner({
   const scopeTest = (id: number) =>
     scope === "Overview" ||
     (scope === "Raid list" ? inBag.has(id) : p.watch[id]);
+  const count = plan.filter((r) => hist[r.it.id]?.points.length).length;
+  const done = plan.filter((r) => hist[r.it.id]).length;
+  const controls = (
+    <div className="row profit-nav">
+      <div className="segment">
+        {["Flips", "Buy", "Sell"].map((label, j) => {
+          const active = j === 0 ? !sel.guide : sel.guide && sell === (j === 2);
+          return (
+            <button key={label} className={active ? "on" : ""} aria-pressed={!!active}
+              onClick={() => choose({ ...sel, guide: j !== 0, sell: j === 2 })}>
+              {label}
+            </button>
+          );
+        })}
+      </div>
+          <Drop value={scope} label="Item group" set={filter}>
+            {["Overview", "Watchlist", "Raid list"].map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </Drop>
+    </div>
+  );
+  if (!sel.guide) return (
+    <>
+      {controls}
+      <Profit plan={plan} scopeTest={scopeTest} open={open}
+        stale={stale} now={now} done={done} count={count} />
+    </>
+  );
   const rows = plan
     .flatMap(({ it, q, slots, avg }) => {
       if (!scopeTest(it.id) || (sell && it.quest) || !q?.ask) return [];
@@ -107,15 +141,13 @@ export function Planner({
       ];
     })
     .sort((a, b) => (sell ? b.diff - a.diff : a.diff - b.diff));
-  const count = plan.filter((r) => hist[r.it.id]?.points.length).length;
-  const done = plan.filter((r) => hist[r.it.id]).length;
   const margins = items
     .flatMap((i) => {
       const x = snap.quotes[i.id],
         n = i.yieldCount || 1;
       if (!i.craft || !scopeTest(i.id) || !x?.ask || !x.sold) return [];
       const c = breakdown(snap.quotes, { [i.id]: n }, { [i.id]: 1 });
-      const gain = x.ask * n - (c.total ?? Infinity);
+      const gain = afterCut(x.ask * n) - (c.total ?? Infinity);
       return gain > 0 && !c.short ? [{ i, gain, n, seconds: c.seconds }] : [];
     })
     .sort((a, b) => b.gain - a.gain)
@@ -138,25 +170,11 @@ export function Planner({
     .sort((a, b) => (sell ? b.d - a.d : a.d - b.d))
     .slice(0, 8);
   return (
+    <>
+    {controls}
     <div className="columns plan">
       <section className="panel inset">
-        <div className="row split">
-          <h2>{sell ? "Selling" : "Buying"} guide</h2>
-          <div className="segment">
-            <button
-              className={!sell ? "on" : ""}
-              onClick={() => choose({ ...sel, sell: false })}
-            >
-              Buy
-            </button>
-            <button
-              className={sell ? "on" : ""}
-              onClick={() => choose({ ...sel, sell: true })}
-            >
-              Sell
-            </button>
-          </div>
-        </div>
+        <h2>{sell ? "Selling" : "Buying"} guide</h2>
         <div className="tabs">
           {(["Now", "Week ahead", "Pick a time"] as const).map((m) => (
             <button
@@ -168,9 +186,8 @@ export function Planner({
             </button>
           ))}
         </div>
-        <div className="row picker">
-          {mode === "Pick a time" && (
-            <>
+        {mode === "Pick a time" && (
+            <div className="row picker">
               <Drop
                 label="Day of week"
                 value={sel.day}
@@ -193,14 +210,8 @@ export function Planner({
                   </option>
                 ))}
               </Drop>
-            </>
+            </div>
           )}
-          <Drop value={scope} label="Item group" set={filter}>
-            {["Overview", "Watchlist", "Raid list"].map((s) => (
-              <option key={s}>{s}</option>
-            ))}
-          </Drop>
-        </div>
         <div className="meta">
           <CalendarClock size={16} />{" "}
           {mode === "Now"
@@ -285,8 +296,8 @@ export function Planner({
           <>
             <h3 className="subhead">Crafting margins</h3>
             <p className="small">
-              Potential gain per batch at minimum buyout, before auction fees
-              and deposits. Includes intermediate craft time.
+              Potential gain per batch at minimum buyout after the 5% AH cut,
+              excluding lost deposits. Includes intermediate craft time.
             </p>
             {margins.map(({ i, n, gain, seconds }) => (
               <button className="line" key={i.id} onClick={() => open(i)}>
@@ -312,6 +323,7 @@ export function Planner({
         </a>
       </section>
     </div>
+    </>
   );
 }
 export function Compare({
