@@ -1,4 +1,5 @@
 import { items, byId, type Item, type Snapshot } from "./market";
+import { learned, type Professions } from "./professions";
 export const uses = (id: number) =>
   items.filter((i) => i.mats?.some(([k]) => k === id));
 export const nested = (i: Item) => !!i.mats?.some(([id]) => byId[id].craft);
@@ -18,7 +19,13 @@ type Route = {
 type Quotes = Snapshot["quotes"];
 // A forced craft still optimizes its parts. For non-divisible quantities also
 // compare buying the remainder with paying for one whole extra batch.
-export function route(q: Quotes, id: number, n: number, mode = 3): Route {
+export function route(
+  q: Quotes,
+  id: number,
+  n: number,
+  mode = 0,
+  professions?: Professions,
+): Route {
   const item = byId[id],
     unit = item.vendor || q[id]?.ask || Infinity,
     batch = item.yieldCount || 1;
@@ -28,13 +35,26 @@ export function route(q: Quotes, id: number, n: number, mode = 3): Route {
     make: 0,
     children: new Map<number, Route>(),
   };
-  if (!item.mats || (!item.quest && !mode)) return direct;
+  // Unrestricted comparisons are useful for manual quotes. Automatic
+  // shopping routes pass a recipe book, including an empty one for new users.
+  if (
+    !item.mats ||
+    (!item.quest &&
+      (!mode || (mode === 3 && professions && !learned(professions, id))))
+  )
+    return direct;
   const craft = (batches: number) => {
     const children = new Map<number, Route>();
     const buy = Math.max(0, n - batches * batch);
     let cost = buy ? unit * buy : 0;
     for (const [k, c] of item.mats!) {
-      const sub = route(q, k, c * batches, mode === 2 ? 0 : mode === 4 ? 4 : 3);
+      const sub = route(
+        q,
+        k,
+        c * batches,
+        mode === 0 || mode === 2 ? 0 : mode === 4 ? 4 : 3,
+        professions,
+      );
       cost += sub.cost;
       children.set(k, sub);
     }
@@ -53,6 +73,7 @@ export function breakdown(
   q: Quotes,
   bag: Record<number, number>,
   modes: Record<number, number> = {},
+  professions?: Professions,
 ) {
   const needs = new Map<number, number>(),
     made = new Map<number, number>();
@@ -72,11 +93,12 @@ export function breakdown(
         k,
         sub.buy + sub.make === c * batches
           ? sub
-          : route(q, k, c * batches, sub.make ? 3 : 0),
+          : route(q, k, c * batches, sub.make ? 3 : 0, professions),
       );
     }
   }
-  for (const id in bag) collect(+id, route(q, +id, bag[id], modes[id] ?? 3));
+  for (const id in bag)
+    collect(+id, route(q, +id, bag[id], modes[id] ?? 0, professions));
   let total = 0,
     missing = 0;
   const lines = Array.from(needs, ([id, n]) => {

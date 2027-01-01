@@ -9,11 +9,10 @@ export function auctionatorList(
   bag: Prefs["bag"],
   modes?: Prefs["modes"],
   bought: number[] = [],
+  professions: Prefs["professions"] = {},
 ) {
   // Mode 0 buys finished items but still expands bound quest turn-ins.
-  const routes =
-    modes ?? Object.fromEntries(Object.keys(bag).map((id) => [id, 0]));
-  const { lines } = breakdown(quotes, bag, routes);
+  const { lines, made } = breakdown(quotes, bag, modes, professions);
   const entries = lines.filter(
     ({ it, vendor }) => !vendor && !bought.includes(it.id),
   );
@@ -23,6 +22,7 @@ export function auctionatorList(
   );
   return {
     entries,
+    made,
     text: searches.length ? [title, ...searches].join("^") : "",
   };
 }

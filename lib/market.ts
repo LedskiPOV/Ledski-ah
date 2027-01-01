@@ -1,3 +1,4 @@
+import type { Professions } from "./professions";
 import type { RaidKit } from "./kits";
 import raw from "../data/items.json";
 import type { Point } from "./timing";
@@ -83,6 +84,7 @@ export type Prefs = {
   bag: Record<number, number>;
   modes?: Record<number, number>;
   kits?: RaidKit[];
+  professions?: Professions;
 };
 export type Hit = {
   id: number;

@@ -13,12 +13,12 @@ async function showAlert(p) {
   await self.registration.showNotification(
     matches ? p.title : "Ledski Auction House",
     {
-      body: matches ? p.body : "Open the app to check your price alerts.",
+      body: matches ? p.body : "Open the app to check your notifications.",
       icon: "/icon-192.png",
       data: {
-        url:
-          "/?tab=alerts" +
-          (matches ? "&market=" + encodeURIComponent(p.key) : ""),
+        url: matches && p.plan
+          ? "/?tab=raid&market=" + encodeURIComponent(p.key) + "&plan=" + encodeURIComponent(p.plan)
+          : "/?tab=alerts" + (matches ? "&market=" + encodeURIComponent(p.key) : ""),
       },
     },
   );

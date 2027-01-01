@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Backpack,
   CalendarClock,
@@ -27,7 +27,11 @@ import { ClassIcon, classes, Dialog } from "./character";
 import { Drop, Icon, Price } from "./visual";
 import { ExportButton } from "./export";
 import { kitSections } from "../lib/kit-slots";
+import { ProfessionButton } from "./professions";
+import { cheapestBuffs } from "../lib/economy";
 import { KitPicker } from "./kit-picker";
+import { osloWhen, reminderAt } from "../lib/visit-check";
+import { Reminder } from "./reminder";
 import { PurchasePlan, visitTime } from "./purchase-plan";
 
 const newName = (name: string, used: string[]) => {
@@ -60,6 +64,7 @@ function Editor({
   const [draft, set] = useState(() => kit ?? fresh(character));
   const [deleting, ask] = useState(false);
   const preset = presetById.get(draft.preset)!;
+  const { items } = cheapestBuffs(draft.items, snap, draft.keep);
   const defaults = kitDefaults(preset, draft.engineering);
   const toggleEngineering = () => {
     const next = { ...draft.items };
@@ -76,7 +81,7 @@ function Editor({
     if (!reset)
       for (const id of optionalPots)
         if (draft.items[id]) next.items[id] = draft.items[id];
-    set(next);
+    set({ ...next, reminderMinutes: draft.reminderMinutes });
   };
   const count = Object.keys(draft.items).length;
   const duplicate = used.some(
@@ -86,11 +91,12 @@ function Editor({
   const changed =
     !!kit &&
     (draft.preset !== kit.preset ||
-      JSON.stringify(draft.items) !== JSON.stringify(kit.items));
+      JSON.stringify(items) !== JSON.stringify(cheapestBuffs(kit.items, snap, kit.keep).items));
   const save = (plan: boolean) =>
     commit(
       {
         ...draft,
+        items,
         name: draft.name.trim(),
         plan: changed ? undefined : kit?.plan,
       },
@@ -176,12 +182,24 @@ function Editor({
           </button>
         </div>
         {preset.fallback && <p className="small">{preset.fallback}</p>}
+        <Reminder minutes={draft.reminderMinutes}
+          visits={changed ? undefined : kit?.plan?.result.sessions}
+          bought={kit?.plan?.bought}
+          onChange={(reminderMinutes) => set({ ...draft, reminderMinutes })} />
+        <div className="row match-switch">
+          <img src="/pepe-coin.webp" width="32" height="32" alt="" />
+          <span className="grow">Cheapest identical buffs · Same stats and duration</span>
+          {!!draft.keep?.length && <button onClick={() => set({ ...draft, keep: [] })}>Reset picks</button>}
+        </div>
         <KitPicker
+          snap={snap}
           preset={preset}
           engineering={draft.engineering}
           toggleEngineering={toggleEngineering}
-          bag={draft.items}
-          change={(items) => set({ ...draft, items })}
+          bag={items}
+          change={(next, keep = []) => set({ ...draft, items: next,
+            keep: [...new Set([...(draft.keep ?? []), ...keep])].filter((id) => next[id]),
+          })}
         />
         {preset.prep && <p className="small">{preset.prep}</p>}
         {kit && (
@@ -197,8 +215,8 @@ function Editor({
           </small>
         )}
         <div className="row split">
-          <span className="small">{count} items · Best price</span>
-          <Price n={breakdown(snap.quotes, draft.items).total} />
+          <span className="small">{count} items · Finished</span>
+          <Price n={breakdown(snap.quotes, items).total} />
         </div>
         <div className="row wide">
           <button
@@ -258,12 +276,28 @@ export function RaidKits({
   const [selection, select] = useState("");
   const [mode, show] = useState<"new" | "edit" | "apply" | "plan" | "">("");
   const close = () => show("");
-  const kit =
+  useEffect(() => {
+    if (!ready) return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("plan")) return;
+    const target = kits.find(k => k.plan?.created === Number(url.searchParams.get("plan")));
+    if (target) {
+      select(target.name);
+      show("plan");
+    }
+    url.searchParams.delete("plan");
+    window.history.replaceState(window.history.state, "", url);
+  }, [ready, kits]);
+  const saved =
     kits.find((k) => k.name === selection) ??
     kits.find((k) => k.preset === character.id) ??
     kits[0];
+  const matching = saved && cheapestBuffs(saved.items, snap, saved.keep);
+  const kit = matching?.swaps.length
+    ? { ...saved, items: matching.items }
+    : saved;
   const update = (value: RaidKit) =>
-    save({ ...p, kits: kits.map((k) => (k === kit ? value : k)) });
+    save({ ...p, kits: kits.map((k) => (k === saved ? value : k)) });
   const apply = (replace = false) => {
     save(applyKit(p, kit, replace));
     resetChecks();
@@ -273,6 +307,7 @@ export function RaidKits({
   const next = kit?.plan?.result.sessions.find((s) =>
     s.lines.some((l) => !kit.plan!.bought.includes(l.id)),
   );
+  const alertAt = next && kit.reminderMinutes && reminderAt(next.at, kit.reminderMinutes);
   return (
     <section className="panel inset kit-panel">
       <div className="row split">
@@ -342,22 +377,32 @@ export function RaidKits({
                     ? "Missed visit · Replan remaining"
                     : "Next visit · " + visitTime(next.at, next.until)
                   : "Shopping complete"}
+                {!!alertAt && alertAt >= Date.now() && (
+                  <small>Reminder · {osloWhen(alertAt)} Oslo</small>
+                )}
               </button>
             )}
           </div>
         </>
       )}
+      {kit && matching?.swaps.map(({ from, to, saving }) => (
+        <small key={from} className="kit-substitution">
+          Same buff for new purchases · {byId[to].name} instead of {byId[from].name}
+          {saving != null && <> · Save <Price n={saving} /></>}
+        </small>
+      ))}
+      <ProfessionButton />
       {(mode === "new" || mode === "edit") && (
         <Editor
-          kit={mode === "edit" ? kit : undefined}
+          kit={mode === "edit" ? saved : undefined}
           character={character}
           snap={snap}
           close={close}
           used={kits
-            .filter((k) => mode === "new" || k !== kit)
+            .filter((k) => mode === "new" || k !== saved)
             .map((k) => k.name)}
           remove={() => {
-            save({ ...p, kits: kits.filter((k) => k !== kit) });
+            save({ ...p, kits: kits.filter((k) => k !== saved) });
             select("");
             close();
           }}
@@ -393,7 +438,8 @@ export function RaidKits({
           kit={kit}
           snap={snap}
           close={close}
-          save={(plan) => update({ ...kit, plan })}
+          save={(plan, reminderMinutes) => update({ ...saved, plan, reminderMinutes })}
+          setReminder={(reminderMinutes) => update({ ...saved, reminderMinutes })}
         />
       )}
     </section>

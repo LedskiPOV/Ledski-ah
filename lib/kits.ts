@@ -224,12 +224,15 @@ export const presets: Preset[] = [
     prep: "Conjure a Major Firestone. Get Gordok Green Grog in Dire Maul.",
   }),
 ];
+export const reminderChoices = [15, 30, 60];
 export type RaidKit = {
   name: string;
   preset: string;
   engineering: boolean;
   items: Prefs["bag"];
   plan?: SavedPlan;
+  reminderMinutes?: number;
+  keep?: number[];
 };
 export const defaultBombs = [18641, 10646];
 export const bombs = [...defaultBombs, 10507];
@@ -295,6 +298,11 @@ export function validKits(kits: RaidKit[] | undefined) {
               n >= 1 &&
               n <= 9999,
           ) &&
+          (k.keep === undefined || (Array.isArray(k.keep) &&
+            k.keep.length <= Object.keys(k.items).length &&
+            new Set(k.keep).size === k.keep.length &&
+            k.keep.every((id) => Number.isInteger(id) && !!k.items[id]))) &&
+          (k.reminderMinutes === undefined || reminderChoices.includes(k.reminderMinutes)) &&
           validPlan(k.plan),
       ) &&
       new Set(kits.map((k) => k.name.trim().toLowerCase())).size ===

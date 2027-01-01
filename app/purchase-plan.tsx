@@ -21,6 +21,9 @@ import {
   type WindowConfig,
   type SavedPlan,
 } from "../lib/session-plan";
+import { Reminder } from "./reminder";
+import { moveVisit, visitCheck, osloWhen } from "../lib/visit-check";
+import { CraftWarning, useRecipes } from "./professions";
 import { Dialog } from "./character";
 import { ExportButton } from "./export";
 import { Drop, Icon, Price } from "./visual";
@@ -189,10 +192,12 @@ type PlanProps = {
   kit: RaidKit;
   snap: Snapshot;
   close: () => void;
-  save: (p: SavedPlan | undefined) => void;
+  save: (p: SavedPlan, minutes: number | undefined) => void;
+  setReminder: (minutes?: number) => void;
 };
 
-export function PurchasePlan({ kit, snap, save, close }: PlanProps) {
+export function PurchasePlan({ kit, snap, save, close, setReminder }: PlanProps) {
+  const [minutes, setMinutes] = useState(kit.reminderMinutes);
   const [editMode, edit] = useState(!kit.plan);
   const editing = editMode || !kit.plan;
   const [restart, reset] = useState(false);
@@ -202,13 +207,14 @@ export function PurchasePlan({ kit, snap, save, close }: PlanProps) {
   const saved = kit.plan;
   const bought = restart ? [] : (saved?.bought ?? []);
   const stale = now - snap.at > 2 * H;
-  const [best, chooseBest] = useState(saved?.source.best ?? true);
+  const { book } = useRecipes();
+  const [best, chooseBest] = useState(saved?.source.best ?? false);
   const choices = useMemo(
     () => [
       supplies(snap.quotes, kit.items, false),
-      supplies(snap.quotes, kit.items, true),
+      supplies(snap.quotes, kit.items, true, book),
     ],
-    [snap, kit.items],
+    [snap, kit.items, book],
   );
   const locked = !editing || bought.length > 0;
   const source = (locked && saved?.source) || choices[Number(best)].source;
@@ -295,6 +301,8 @@ export function PurchasePlan({ kit, snap, save, close }: PlanProps) {
   const begin = (again: boolean) => {
     setNow(Date.now());
     reset(again);
+    setMinutes(kit.reminderMinutes);
+    if (again) chooseBest(false);
     if (again || osloDeadline(config.deadline) <= Date.now())
       set({ ...config, deadline: startConfig(Date.now()).deadline });
     edit(true);
@@ -320,7 +328,7 @@ export function PurchasePlan({ kit, snap, save, close }: PlanProps) {
           <>
             {!locked && (
               <div className="segment sourcing">
-                {["Finished items", "Best price"].map((label, idx) => (
+                {["Finished items", "Craft if cheaper"].map((label, idx) => (
                   <button
                     key={label}
                     className={best === !!idx ? "on" : ""}
@@ -336,11 +344,12 @@ export function PurchasePlan({ kit, snap, save, close }: PlanProps) {
             <p className="small">
               {locked
                 ? "Keeping your remaining purchases."
-                : needCraft
-                  ? "Requires access to " + professions.join(", ") + "."
+                : best
+                  ? "Only craft learned recipes when they save gold."
                   : "Buy finished items and any quest materials."}{" "}
               One visit per day at most.
             </p>
+            <CraftWarning ids={source.steps.map(([id]) => id)} automatic={best && !locked} frozen={locked} />
             <Times config={config} set={set} now={now} />
           </>
         ) : (
@@ -348,6 +357,13 @@ export function PurchasePlan({ kit, snap, save, close }: PlanProps) {
             {bought.length} of {rows.length} bought · Oslo time · Saved{" "}
             {date.format(saved!.created)}
           </p>
+        )}
+        {!editing && <CraftWarning ids={source.steps.map(([id]) => id)} frozen />}
+        {!completed && (
+          <Reminder minutes={editing ? minutes : kit.reminderMinutes}
+            onChange={editing ? setMinutes : setReminder}
+            visits={loading ? undefined : visits}
+            bought={bought} now={now} />
         )}
         {thin.length > 0 && (
           <p className="small warn">
@@ -416,6 +432,8 @@ export function PurchasePlan({ kit, snap, save, close }: PlanProps) {
                     Prices are missing or stale. Everything is grouped into one
                     visit without a savings estimate.
                   </p>
+                ) : visits.some(v => v.moved) ? (
+                  <p>Moved visits use prices from the scan when you moved them. Check again before buying.</p>
                 ) : visits.length > 1 ? (
                   <p>
                     One visit would cost <Price n={result.single} />. Splitting
@@ -436,6 +454,7 @@ export function PurchasePlan({ kit, snap, save, close }: PlanProps) {
               </div>
             )}
             {visits.map((s, i) => {
+              const spike = !editing && saved && visitCheck(saved, s, snap, now);
               const remaining = s.lines.filter((l) => !bought.includes(l.id));
               return (
                 <div className="visit" key={s.at}>
@@ -447,9 +466,26 @@ export function PurchasePlan({ kit, snap, save, close }: PlanProps) {
                       <Price n={s.total} />
                     )}
                   </div>
+                  {spike && (
+                    <div className="visit-check" role="status">
+                      <strong className="gold">Up {spike.percent}% in the last hour</strong>
+                      <p>Remaining items cost <Price n={spike.current} /> now, up <Price n={spike.extra} /> since the previous scan.</p>
+                      {spike.later ? (
+                        <>
+                          <p>Consider waiting until {osloWhen(spike.later.at)} Oslo. Prices could still rise.</p>
+                          <button className="soft wide" onClick={() => save(moveVisit(saved!, s, snap, Date.now()), kit.reminderMinutes)}>
+                            Move visit to {osloWhen(spike.later.at)}
+                          </button>
+                        </>
+                      ) : (
+                        <p>This is your last available window before the deadline.</p>
+                      )}
+                    </div>
+                  )}
                   {!editing && !!remaining.length && (
                     <ExportButton
                       session
+                      sessionCrafts={source.steps.map(([id]) => id)}
                       snap={snap}
                       name={kit.name + " - " + date.format(s.at)}
                       bag={Object.fromEntries(
@@ -479,7 +515,7 @@ export function PurchasePlan({ kit, snap, save, close }: PlanProps) {
                                 bought: bought.includes(id)
                                   ? bought.filter((v) => v !== id)
                                   : [...bought, id],
-                              })
+                              }, kit.reminderMinutes)
                             }
                           />
                         )}
@@ -508,7 +544,9 @@ export function PurchasePlan({ kit, snap, save, close }: PlanProps) {
             <p className="small">
               AH estimates use repeated lows from two weeks of hourly scans and
               snapshot prices for other items. Vendor costs are separate. Check
-              prices and stock before buying.
+              prices and stock before buying. In the hour before a visit, a rise
+              of at least 15% and 1g in the remaining cost triggers a warning
+              when both hourly scans are available.
             </p>
           </>
         )}
@@ -537,7 +575,7 @@ export function PurchasePlan({ kit, snap, save, close }: PlanProps) {
                   setNow(created);
                   return;
                 }
-                save({ config, result, bought, source, created });
+                save({ config, result, bought, source, created }, minutes);
                 reset(false);
                 edit(false);
               }}

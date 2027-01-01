@@ -3,7 +3,6 @@ import { useMemo, useState } from "react";
 import {
   Clock3,
   CalendarClock,
-  ShoppingBasket,
   Plus,
   Trash2,
   Check,
@@ -33,6 +32,7 @@ import {
   subTime,
   craftOrder,
 } from "../lib/basket";
+import { CraftWarning, useRecipes } from "./professions";
 import { Quantity } from "./quantity";
 import { RaidKits } from "./kits";
 import { ExportButton } from "./export";
@@ -82,7 +82,7 @@ export function Planner({
   );
   const inBag = new Set([
     ...Object.keys(p.bag).map(Number),
-    ...breakdown(snap.quotes, p.bag, p.modes).lines.map((l) => l.it.id),
+    ...breakdown(snap.quotes, p.bag, p.modes, p.professions ?? {}).lines.map((l) => l.it.id),
   ]);
   const scopeTest = (id: number) =>
     scope === "Overview" ||
@@ -331,22 +331,23 @@ export function Compare({
   setMode: (m: number) => void;
   open: (i: Item) => void;
 }) {
+  const { book } = useRecipes();
   const modes = it.quest
     ? [1]
     : it.craft
       ? nested(it)
-        ? [3, 0, 1, 2, 4]
-        : [3, 0, 1]
+        ? [0, 3, 1, 2, 4]
+        : [0, 3, 1]
       : [0];
   const results = modes.map((m) =>
-    breakdown(snap.quotes, { [it.id]: n }, { [it.id]: m }),
+    breakdown(snap.quotes, { [it.id]: n }, { [it.id]: m }, book),
   );
   const chosen = results[modes.indexOf(mode)] || results[0];
-  const best = route(snap.quotes, it.id, n, 3),
-    craft = route(snap.quotes, it.id, n, 1);
+  const best = route(snap.quotes, it.id, n, 3, book),
+    craft = route(snap.quotes, it.id, n, 1, book);
   const saving =
-    it.craft && results[1].total != null && Number.isFinite(best.cost)
-      ? results[1].total - best.cost
+    it.craft && results[0].total != null && Number.isFinite(best.cost)
+      ? results[0].total - best.cost
       : 0;
   const out = it.yieldCount || 1,
     activeRoute =
@@ -372,12 +373,13 @@ export function Compare({
         {modes.map((m, j) => (
           <button
             key={m}
+            aria-pressed={chosen === results[j]}
             className={chosen === results[j] ? "chosen" : ""}
             onClick={() => setMode(m)}
           >
             <span>
               {it.quest ? "Materials" : methods[m]}
-              {m === 3 && results[j].total !== null && (
+              {chosen === results[j] && results[j].total !== null && (
                 <Check size={15} className="mint" />
               )}
             </span>
@@ -386,9 +388,10 @@ export function Compare({
           </button>
         ))}
       </div>
+      <CraftWarning ids={[...chosen.made.keys()]} automatic={mode === 3} />
       {it.craft && Number.isFinite(best.cost) && (
         <p className="small advise">
-          <b>Best price</b> ·{" "}
+          <b>With learned recipes</b> ·{" "}
           {best.make
             ? best.buy
               ? "Craft " + best.make + " and buy " + best.buy
@@ -533,7 +536,7 @@ export function Bag({
   notify,
 }: Shared & { browse: () => void; character: Preset; ready: boolean; notify: (s: string) => void }) {
   const [checked, tick] = useState<number[]>([]);
-  const bill = breakdown(snap.quotes, p.bag, p.modes);
+  const bill = breakdown(snap.quotes, p.bag, p.modes, p.professions ?? {});
   const ids = Object.keys(p.bag).map(Number);
   const set = (id: number, n: number, m: number) => {
     const bag = { ...p.bag },
@@ -562,7 +565,7 @@ export function Bag({
         </div>
         {!ids.length && (
           <div className="empty">
-            <ShoppingBasket size={34} />
+            <img className="mascot" src="/pepe-search.webp" alt="" />
             <h3>Your list is empty</h3>
             <p>
               Use a kit above or add individual supplies from the Market.
@@ -575,7 +578,7 @@ export function Bag({
         {ids.map((id) => {
           const it = byId[id],
             n = p.bag[id],
-            m = it.quest ? 1 : (p.modes?.[id] ?? (it.craft ? 3 : 0));
+            m = it.quest ? 1 : (p.modes?.[id] ?? 0);
           return (
             <div className="bag-entry" key={id}>
               <div className="row">
@@ -599,7 +602,7 @@ export function Bag({
                     value={m}
                     set={(v) => set(id, n, +v)}
                   >
-                    {(nested(it) ? [3, 0, 1, 2, 4] : [3, 0, 1]).map((k) => (
+                    {(nested(it) ? [0, 3, 1, 2, 4] : [0, 3, 1]).map((k) => (
                       <option key={k} value={k}>
                         {methods[k]}
                       </option>
@@ -611,7 +614,7 @@ export function Bag({
                   </span>
                 )}
                 <Price
-                  n={breakdown(snap.quotes, { [id]: n }, { [id]: m }).total}
+                  n={breakdown(snap.quotes, { [id]: n }, { [id]: m }, p.professions ?? {}).total}
                 />
               </div>
             </div>
@@ -628,6 +631,7 @@ export function Bag({
         {!!ids.length && <div className="bag-export">
           <ExportButton name="Raid list" snap={snap} bag={p.bag} modes={p.modes} bought={checked} />
         </div>}
+        <CraftWarning ids={[...bill.made.keys()]} automatic={ids.some((id) => p.modes?.[id] === 3)} />
         <p className="row meta">
           <Clock3 size={16} /> Base crafting time · {duration(bill.seconds)}
         </p>

@@ -111,7 +111,7 @@ export function Session({
     return (
       <main className="welcome" aria-label="Loading Ledski Auction House">
         <div className="welcome-brand row">
-          <img alt="" src="/ledski.png" />
+          <img alt="" src="/pepe-coin.webp" />
           <strong>
             Ledski <span>Auction House</span>
           </strong>

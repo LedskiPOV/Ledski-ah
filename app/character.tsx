@@ -49,6 +49,7 @@ export function Dialog({
       className={"panel raid-dialog " + styleName}
       onCancel={(e) => {
         e.preventDefault();
+        e.stopPropagation();
         close();
       }}
       onClick={(e) => {
@@ -152,7 +153,7 @@ export function Welcome({
   return (
     <main className="welcome">
       <div className="welcome-brand row">
-        <img src="/ledski.png" alt="" />
+        <img src="/pepe-coin.webp" alt="" />
         <strong>
           Ledski <span>Auction House</span>
         </strong>
