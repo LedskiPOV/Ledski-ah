@@ -111,7 +111,7 @@ function InstallDialog({
         {installed ? (
           <>
             <div className="row">
-              <img src="/pepe-coin.webp" alt="" width="56" height="56" />
+              <img src="/pepe-elixir.webp" alt="" width="56" height="56" />
               <div>
                 <strong>Ledski Auction House</strong>
                 <br />
