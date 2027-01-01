@@ -1,0 +1,71 @@
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--gold);
+  font-size: 0.875rem;
+  font-weight: 550;
+  min-height: 44px;
+  white-space: nowrap;
+}
+.trigger:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.body {
+  font-size: 0.90625rem;
+  color: var(--muted);
+}
+.body section + section {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.body h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 1rem;
+}
+.body h3 svg,
+.body li::marker {
+  color: var(--gold);
+}
+.body strong {
+  color: var(--text);
+  font-weight: 550;
+}
+.body ol {
+  margin: 10px 0 0;
+  padding-left: 1.35rem;
+}
+.body li + li {
+  margin-top: 6px;
+}
+.body li svg {
+  vertical-align: -2px;
+  color: var(--text);
+}
+.body p {
+  margin: 6px 0;
+}
+.link {
+  display: block;
+  color: var(--gold);
+  user-select: all;
+  -webkit-user-select: all;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+.actions button {
+  min-height: 44px;
+  flex: 1;
+}
+.status:not(:empty) {
+  margin-top: 10px;
+}

@@ -1,0 +1,51 @@
+.strip,
+.actions,
+.status {
+  display: flex;
+  align-items: center;
+}
+.strip {
+  gap: 10px 20px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 18px 2px 0;
+  border-top: 1px solid var(--line);
+  margin-top: 22px;
+}
+:global(.welcome) .strip {
+  margin: 0;
+  padding-top: 0;
+  border: 0;
+}
+.status {
+  flex: 1 1 245px;
+  gap: 12px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.status svg {
+  color: var(--muted);
+}
+.status small {
+  margin-top: 3px;
+}
+.actions {
+  gap: 10px 20px;
+  flex-wrap: wrap;
+}
+.actions a {
+  font-size: 0.875rem;
+}
+@media (max-width: 610px) {
+  .strip {
+    gap: 12px;
+  }
+  .actions {
+    width: 100%;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .actions a {
+    padding: 0 10px;
+  }
+}
