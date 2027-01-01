@@ -39,11 +39,12 @@ export async function currentProfile(request: Request, env: Cloudflare.Env): Pro
   return row && /^u[0-9]{1,20}$/.test(row.profile) ? row.profile : "guest";
 }
 
+const discordAgent = "DiscordBot (https://ah.ledski.workers.dev, 1.0.0)";
 // Only retain the numeric ID. OAuth tokens never leave this exchange.
 async function discordProfile(env: Cloudflare.Env, code: string, verifier: string) {
   const res = await fetch("https://discord.com/api/oauth2/token", {
     method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": discordAgent },
     body: new URLSearchParams({
       client_id: env.DISCORD_CLIENT_ID!,
       client_secret: env.DISCORD_CLIENT_SECRET!,
@@ -55,15 +56,19 @@ async function discordProfile(env: Cloudflare.Env, code: string, verifier: strin
     redirect: "error",
     signal: AbortSignal.timeout(10000),
   });
-  if (!res.ok) throw Error();
+  if (!res.ok) {
+    const data = await res.json<{ error?: string }>().catch(() => null);
+    const reason = ["invalid_client", "invalid_grant", "invalid_request"].find(e => e === data?.error);
+    throw Error("token-" + res.status + (reason ? "-" + reason : ""));
+  }
   const { access_token } = await res.json() as { access_token?: string };
   if (!access_token || typeof access_token !== "string") throw Error();
   const user = await fetch("https://discord.com/api/v10/users/@me", {
-    headers: { Authorization: "Bearer " + access_token },
+    headers: { Authorization: "Bearer " + access_token, "User-Agent": discordAgent },
     redirect: "error",
     signal: AbortSignal.timeout(10000),
   });
-  if (!user.ok) throw Error();
+  if (!user.ok) throw Error("profile-" + user.status);
   const { id } = await user.json() as { id?: string };
   if (typeof id !== "string" || !/^[0-9]{1,20}$/.test(id)) throw Error();
   return "u" + id;
@@ -76,11 +81,13 @@ export async function auth(request: Request, env: Cloudflare.Env): Promise<Respo
     headers.set("Location", to);
     return new Response(null, { status: 303, headers });
   };
-  const fail = (status: number) => {
+  const fail = (status: number, reference = "") => {
     headers.set("Content-Type", "text/html; charset=utf-8");
     return new Response(
       '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Ledski Auction House</title>' +
-      '<p>Couldn’t complete this account request. Please try again.</p><a href="/">Return to Ledski Auction House</a>',
+      '<p>Couldn’t complete this account request. Please try again.</p>' +
+      (reference ? '<p>Reference ' + reference + '</p>' : '') +
+      '<a href="/">Return to Ledski Auction House</a>',
       { status, headers },
     );
   };
@@ -88,6 +95,7 @@ export async function auth(request: Request, env: Cloudflare.Env): Promise<Respo
   if (origin !== env.APP_ORIGIN) return fail(403);
   const db = env.DB;
   const previous = cookie(request, sessionCookie);
+  let stage = "session";
   try {
     if (pathname === "/auth/logout") {
       if (request.method !== "POST") return fail(405);
@@ -123,7 +131,9 @@ export async function auth(request: Request, env: Cloudflare.Env): Promise<Respo
     if (searchParams.has("error")) return redirect("/");
     const code = searchParams.get("code");
     if (!code) return fail(400);
+    stage = "provider";
     const profile = await discordProfile(env, code, verifier);
+    stage = "storage";
     const token = random();
     const now = Date.now();
     await db.batch([
@@ -133,7 +143,9 @@ export async function auth(request: Request, env: Cloudflare.Env): Promise<Respo
     ]);
     headers.append("Set-Cookie", setCookie(sessionCookie, token, sessionSeconds));
     return redirect("/");
-  } catch {
-    return fail(503);
+  } catch (error) {
+    // Never display provider responses, credentials or exception details.
+    const known = error instanceof Error && /^(token|profile)-\d{3}(-invalid_(client|grant|request))?$/.test(error.message);
+    return fail(503, known ? error.message : stage);
   }
 }
