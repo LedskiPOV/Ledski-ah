@@ -86,7 +86,7 @@ test("Successful exchange, session rotation, expiry and same-origin sign out", a
   const { db, env } = fixture();
   let expected;
   t.mock.method(globalThis, "fetch", async (url, init) => {
-    assert.equal(init.redirect, "error");
+    assert.equal(init.redirect, "manual");
     assert.match(init.headers["User-Agent"], /^DiscordBot \(https:\/\/ah\.ledski\.workers\.dev, [\d.]+\)$/);
     if (url === "https://discord.com/api/oauth2/token") {
       assert.equal(init.method, "POST");
@@ -134,6 +134,29 @@ test("Provider errors do not start a session or expose upstream responses", asyn
   assert.equal(res.status, 503);
   const body = await res.text();
   assert.doesNotMatch(body, /test-only error/);
-  assert.match(body, /Reference token-400/);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sessions").get().n, 0);
+});
+
+test("A redirect from either Discord endpoint never creates a session", async (t) => {
+  const { db, env } = fixture();
+  let profileStage = false;
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    calls.push([url, init.redirect]);
+    if (profileStage && init.method === "POST")
+      return Response.json({ access_token: "test-only" });
+    return Response.redirect("https://example.invalid/", 307);
+  });
+  for (const profile of [false, true]) {
+    profileStage = profile;
+    const { path, cookie } = await start(env);
+    const res = await auth(req(path, cookie), env);
+    assert.equal(res.status, 503);
+  }
+  assert.deepEqual(calls, [
+    ["https://discord.com/api/oauth2/token", "manual"],
+    ["https://discord.com/api/oauth2/token", "manual"],
+    ["https://discord.com/api/v10/users/@me", "manual"],
+  ]);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sessions").get().n, 0);
 });

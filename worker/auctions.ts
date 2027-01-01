@@ -194,7 +194,7 @@ async function deliver(
   );
   const res = await fetch(sub.endpoint, {
     ...init,
-    redirect: "error",
+    redirect: "manual",
   } as RequestInit);
   return res.status;
 }
