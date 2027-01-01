@@ -56,6 +56,7 @@ export type Selection = {
 };
 export function Planner({
   p,
+  save,
   snap,
   open,
   hist,
@@ -117,7 +118,7 @@ export function Planner({
   if (!sel.guide) return (
     <>
       {controls}
-      <Profit plan={plan} scopeTest={scopeTest} open={open}
+      <Profit p={p} save={save} plan={plan} scopeTest={scopeTest} open={open}
         stale={stale} now={now} done={done} count={count} />
     </>
   );

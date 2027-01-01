@@ -19,6 +19,7 @@ import {
   type Prefs,
   type Snapshot,
   type Hit,
+  type Sale,
 } from "../lib/market";
 import {
   addonIdentity, addonKey, mergeUpload, readUpload, withLive,
@@ -29,6 +30,8 @@ import { validProfessions } from "../lib/professions";
 import { reminderAt, visitCheck, osloWhen } from "../lib/visit-check";
 import { osloDeadline } from "../lib/session-plan";
 import { validKits, type RaidKit } from "../lib/kits";
+import { timing } from "../lib/timing";
+import { sellTargets } from "../lib/profit";
 import { project, historyOf } from "../lib/source";
 import {
   buildPushPayload,
@@ -180,7 +183,7 @@ async function deliver(
   body: string,
   key: string,
   profile: string,
-  plan?: { created: number; at: number },
+  plan?: { created?: number; at: number; sale?: boolean },
 ) {
   if (
     !allowPush(sub) ||
@@ -191,7 +194,7 @@ async function deliver(
     throw Error("Push not configured");
   const init = await buildPushPayload(
     {
-      data: { title, body, key, profile, plan: plan?.created ?? null },
+      data: { title, body, key, profile, plan: plan?.created ?? null, sale: !!plan?.sale },
       options: {
         ttl: plan ? Math.max(0, Math.floor((plan.at - Date.now()) / 1000)) : 3200,
         urgency: plan ? "high" : "normal",
@@ -331,6 +334,17 @@ async function scan(env: Cloudflare.Env, h: House, scope: string) {
     events: lines,
   };
 }
+function validSales(sales?: Sale[]) {
+  if (sales === undefined) return true;
+  return Array.isArray(sales) && sales.length <= 36 && sales.every(s =>
+    s && Number.isInteger(s.id) && byId[s.id] && !byId[s.id].quest &&
+    Number.isInteger(s.n) && s.n > 0 && s.n <= 9999 &&
+    Number.isSafeInteger(s.at) && s.at > 0 && s.at % 900000 === 0 &&
+    s.at <= Date.now() + 366 * D && [0, 15, 30, 60].includes(s.minutes) &&
+    (s.target === undefined || (Number.isSafeInteger(s.target) && s.target > 0))
+  ) && new Set(sales.map(s => s.id + "." + s.at)).size === sales.length;
+}
+
 function valid(p: Prefs) {
   const keys = Object.keys(p?.watch ?? {}),
     bag = Object.keys(p?.bag ?? {});
@@ -344,6 +358,7 @@ function valid(p: Prefs) {
       ([i, m]) => byId[+i] && [0, 1, 2, 3, 4].includes(m),
     ) &&
     validKits(p.kits) &&
+    validSales(p.sales) &&
     validProfessions(p.professions) &&
     keys.length <= 36 &&
     bag.length <= Object.keys(byId).length &&
@@ -394,6 +409,49 @@ export async function runChecks(env: Cloudflare.Env) {
   return checks;
 }
 
+// A reminder is tied to an owned quantity. It survives an item falling out of
+// the rankings. Re-check the preference revision and device at delivery time.
+async function saleReminders(env: Cloudflare.Env, now: number) {
+  const db = env.DB;
+  const rows = await db.prepare(
+    "SELECT p.key,p.at,s.value AS sale FROM records p, json_each(p.data,'$.sales') s " +
+    "WHERE p.key GLOB 'prefs.u*.*' AND json_extract(s.value,'$.at') > ? " +
+    "AND json_extract(s.value,'$.at') <= ?",
+  ).bind(now - H, now + H).all<{ key: string; at: number; sale: string }>();
+  let sent = 0;
+  for (const row of rows.results) {
+    const match = /^prefs\.(u[0-9]+)\.([^.]+)$/.exec(row.key);
+    const sale: Sale = JSON.parse(row.sale);
+    if (!match || !validSales([sale]) || reminderAt(sale.at, sale.minutes) > now) continue;
+    const [, profile, key] = match;
+    const house = markets.find(h => h.key === key);
+    if (!house) continue;
+    const devices = await db.prepare("SELECT key,data FROM records WHERE key GLOB ?")
+      .bind("device." + profile + ".*").all<{ key: string; data: string }>();
+    for (const device of devices.results) {
+      if (device.key.slice(0, device.key.lastIndexOf(".")) !== "device." + profile) continue;
+      const marker = ["remind.sale", device.key, key, sale.id, sale.at].join(".");
+      const claimed = await db.prepare(
+        "INSERT OR IGNORE INTO records(key,data,at) SELECT ?,'{}',? " +
+        "WHERE EXISTS(SELECT 1 FROM records WHERE key=? AND at=?) " +
+        "AND EXISTS(SELECT 1 FROM records WHERE key=? AND data=?) RETURNING at",
+      ).bind(marker, sale.at + H, row.key, row.at, device.key, device.data).first();
+      if (!claimed) continue;
+      const status = await deliver(env, JSON.parse(device.data),
+        "Sell " + sale.n + " × " + byId[sale.id].name,
+        osloWhen(sale.at) + " Oslo · " + house.label +
+        (sale.target ? " · Target " + coins(sale.target) + " each" : "") + ". Check current prices.",
+        key, profile, { at: sale.at + H, sale: true },
+      ).catch(() => 0);
+      if (status >= 200 && status < 300) sent++;
+      else if (status === 404 || status === 410)
+        await db.prepare("DELETE FROM records WHERE key=? AND data=?").bind(device.key, device.data).run();
+      else await db.prepare("DELETE FROM records WHERE key=?").bind(marker).run();
+    }
+  }
+  return sent;
+}
+
 // Read just opted-in kits with a visit coming up. Device ownership and the
 // preference revision are both rechecked when claiming each notification.
 export async function runReminders(env: Cloudflare.Env, now = Date.now()) {
@@ -412,7 +470,7 @@ export async function runReminders(env: Cloudflare.Env, now = Date.now()) {
     .bind(now, now + H)
     .all<{ key: string; at: number; kit: string }>();
   const prices = new Map<string, Snapshot | null>();
-  let sent = 0;
+  let sent = await saleReminders(env, now);
   for (const row of rows.results) {
     const match = /^prefs\.(u[0-9]+)\.([^.]+)$/.exec(row.key);
     if (!match) continue;
@@ -640,7 +698,14 @@ export async function api(req: Request, env: Cloudflare.Env, ctx: ExecutionConte
       const id = Number(q.get("id"));
       if (!byId[id]) return json({}, 400);
       const s = await loadMarket(db, h);
-      return json(await history(db, s, id));
+      const past = await history(db, s, id);
+      if (q.get("sell") === "1") {
+        const now = Date.now();
+        return json({ at: past.at, market: key, id,
+          windows: now - past.at <= 2 * H && !byId[id].quest && !byId[id].vendor
+            ? sellTargets(timing(past.points), now) : [] });
+      }
+      return json(past);
     }
     if (path !== "/api/preferences" && path !== "/api/device" && path !== "/api/addon/key")
       return json({}, 404);

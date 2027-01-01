@@ -1,4 +1,4 @@
-import { byId, D, withQuests, type Prefs, type Snapshot } from "../lib/market";
+import { byId, D, withQuests, type Prefs, type Sale, type Snapshot } from "../lib/market";
 import { recipeBook } from "../lib/professions";
 import { digest, random } from "./auth";
 
@@ -36,6 +36,7 @@ export async function addonIdentity(req: Request, db: D1Database) {
 export type Live = { items: Record<number, [number, number, number, number]> };
 export type Acks = [string, number][];
 type Change = { c: number } & (
+  | ({ type: "sale" } & Sale)
   | { type: "bag"; id: number; n: number; mode?: number }
   | { type: "watch"; id: number; rule: Prefs["watch"][number] | null }
   | { type: "professions"; profession: string; ids: number[] }
@@ -101,6 +102,16 @@ function change(p: Prefs, v: Change): Prefs {
   }
   const { id } = v;
   if (!Number.isSafeInteger(id) || !byId[id]) return p;
+  if (v.type === "sale") {
+    const sales = (p.sales ?? []).filter(s =>
+      s.at + 3600000 > Date.now() && !(s.id === id && s.at === v.at));
+    if (v.n !== 0) {
+      const { at, n, minutes, target } = v;
+      if (at <= Date.now()) return p;
+      sales.push({ id, at, n, minutes, target });
+    }
+    return { ...p, sales };
+  }
   if (v.type === "bag") {
     const { n, mode } = v;
     if (!Number.isInteger(n) || n < 0 || n > 9999 ||

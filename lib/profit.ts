@@ -29,12 +29,26 @@ export function resale(
       !(quote.qty && quote.qty > 0) || !(quote.sold && quote.sold > 0)) return [];
   const buy = Math.ceil(quote.ask);
   return slots.flatMap((s) => {
-    if (!s.consistent || s.weeks !== 2 || !(s.delta > 0) ||
-        !(s.sold && s.sold > 0) || !Number.isSafeInteger(s.price)) return [];
+    if (!sellWindow(s)) return [];
     const at = hours.get(s.day * 24 + s.hour);
     const net = afterCut(s.price);
     if (at === undefined || net <= buy) return [];
     const gain = net - buy;
     return [{ at, buy, sale: s.price, gain, roi: 100 * gain / buy, slot: s }];
   }).sort((a, b) => b.gain - a.gain || a.at - b.at);
+}
+
+// Share the same supported hours with the addon. It recalculates profit against
+// the player's latest bag-side AH scan, which may differ from the public ask.
+export function sellTargets(slots: Slot[], now: number) {
+  const hours = saleHours(now);
+  return slots.flatMap(s => {
+    const at = hours.get(s.day * 24 + s.hour);
+    return at && sellWindow(s) ? [[at, s.price, s.day, s.hour]] : [];
+  }).sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+}
+
+function sellWindow(s: Slot) {
+  return s.consistent && s.weeks === 2 && s.delta > 0 && (s.sold ?? 0) > 0 &&
+    Number.isSafeInteger(s.price) && s.price > 0;
 }

@@ -439,3 +439,29 @@ test("The 300-change and timestamp boundaries are inclusive, and fresh live asks
   assert.equal(state.events[0].at, now + 300000);
   assert.equal(state.events[0].price, 4100);
 });
+
+test("Sell reminders round trip between addon and app without changing raid quantities", async t => {
+  const { call, sync, put, snap } = fixture(t);
+  const { post, read } = await sync();
+  const sale = { id: 274275, n: 7, minutes: 0, at: Date.parse("2027-01-03T19:00Z"), target: 473153 };
+  await post({ ...base, changes: [bag(1, 8), { c: 2, type: "sale", ...sale }] });
+  const saved = await call("/api/preferences?market=" + market, "GET", session());
+  assert.deepEqual(saved.prefs.sales, [sale]);
+  assert.deepEqual(saved.prefs.bag, {13452: 8});
+  const save = sales => call("/api/preferences?market=" + market, "POST", session(),
+    { ...saved.prefs, sales }, 400);
+  for (const sales of [[sale, sale], [null], [{ ...sale, id: 8410 }], [{ ...sale, minutes: 12 }],
+    [{ ...sale, n: 0 }], [{ ...sale, at: sale.at + 1 }], [{ ...sale, target: -1 }]]) await save(sales);
+  const changed = { ...sale, minutes: 15 };
+  await call("/api/preferences?market=" + market, "POST", session(), { ...saved.prefs, sales: [changed] });
+  assert.deepEqual((await read()).prefs.sales, [changed]);
+  await post({ ...base, changes: [{ c: 3, type: "sale", ...sale, n: 0 }] });
+  assert.deepEqual((await read()).prefs.sales, []);
+  const path = "/api/history?market=" + market + "&id=13452";
+  const points = Array.from({ length: 336 }, (_, i) =>
+    [snap.at - (335 - i) * H, i % 168 < 3 ? 9000 : 5000, 4]);
+  put("history." + market + ".13452", { at: snap.at, points });
+  const data = await call(path + "&sell=1");
+  assert.ok(data.windows.length && data.windows.every(([at, price]) => at > now && price === 9000));
+  assert.deepEqual((await call(path)).points, points);
+});

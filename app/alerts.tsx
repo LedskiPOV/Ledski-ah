@@ -291,7 +291,7 @@ export function Device({
               ? "Web Push is unavailable in this browser. On iPhone, open the app from your Home Screen."
               : compact
                 ? "Enable notifications on this device to receive reminders. This sends a test."
-                : "Enable push for purchase reminders and price alerts. Turn on reminders in each kit. Starred items send a new alert when prices cross your threshold again."}
+                : "Enable push for sell reminders, purchase reminders and price alerts. Turn on reminders in each kit. Starred items send a new alert when prices cross your threshold again."}
       </p>
       {state === "install" && <InstallApp />}
       {["on", "off", "working"].includes(state) && (

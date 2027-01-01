@@ -1,11 +1,12 @@
 "use client";
 import { useState } from "react";
-import { ChevronDown, ChevronRight, TrendingUp } from "lucide-react";
-import { days, hour, shortDate, type Item, type Quote } from "../lib/market";
+import { BellRing, ChevronDown, ChevronRight, TrendingUp } from "lucide-react";
+import { days, hour, shortDate, H, type Sale, type Prefs, type Item, type Quote } from "../lib/market";
 import { afterCut, resale, saleHours } from "../lib/profit";
 import type { Slot } from "../lib/timing";
 import { Drop, Icon, Price, signed } from "./visual";
 import { Quantity } from "./quantity";
+import { SaleEditor, SellReminders } from "./sell-reminder";
 import "./profit.css";
 
 type Offer = ReturnType<typeof resale>[number];
@@ -15,7 +16,8 @@ function sellTime(offer: Offer) {
   return days[offer.slot.day].slice(0, 3) + " " + shortDate(offer.at) + " · " + hour(offer.slot.hour);
 }
 
-function Breakdown({ offers, q, it, open }: {
+function Breakdown({ offers, q, it, open, remind }: {
+  remind: (sale: Sale) => void;
   offers: Offer[]; q: Quote; it: Item; open: (i: Item) => void;
 }) {
   const [n, change] = useState(1);
@@ -59,18 +61,24 @@ function Breakdown({ offers, q, it, open }: {
             n > (q.depth ?? 0) ? "Limited supply near this price. " : ""}
           Assumes all {n} units trade at the same prices.
         </small>}
+        <button className="primary" onClick={() => remind({ id: it.id, at: selected.at, n, target: sale, minutes: 0 })}>
+          <BellRing size={16} /> Remind me to sell
+        </button>
       </div>
     </div>
   );
 }
 
-export function Profit({ plan, scopeTest, open, stale, now, done, count }: {
+export function Profit({ plan, scopeTest, open, stale, now, done, count, p, save }: {
+  p: Prefs; save: (p: Prefs) => void;
   plan: Entry[]; scopeTest: (id: number) => unknown; open: (i: Item) => void;
   stale: boolean; now: number; done: number; count: number;
 }) {
   const [sort, order] = useState("Net profit");
   const [day, choose] = useState("all");
   const [expanded, expand] = useState<number>();
+  const [draft, edit] = useState<Sale>();
+  const sales = (p.sales ?? []).filter(s => s.at + H > now).sort((a,b) => a.at - b.at);
   const hours = saleHours(now);
   const rows = stale ? [] : plan.flatMap(({ it, q, slots }) => {
     if (!scopeTest(it.id) || it.quest || it.vendor) return [];
@@ -83,6 +91,14 @@ export function Profit({ plan, scopeTest, open, stale, now, done, count }: {
     a.best.at - b.best.at || a.it.id - b.it.id
   );
   return (
+    <>
+    <SellReminders sales={sales} now={now} add={edit}
+      remove={s => save({ ...p, sales: sales.filter(item => item !== s) })} />
+    {draft && <SaleEditor initial={draft} sales={sales} now={now}
+      close={() => edit(undefined)} commit={newSales => {
+        save({ ...p, sales: newSales });
+        edit(undefined);
+      }} />}
     <section className="panel trades">
       <div className="trade-head row split">
         <div>
@@ -119,7 +135,7 @@ export function Profit({ plan, scopeTest, open, stale, now, done, count }: {
               </span>
               <ChevronDown className="trade-arrow" size={17} />
             </button>
-            {active && <Breakdown offers={offers} it={it} q={q} open={open} />}
+            {active && <Breakdown remind={edit} offers={offers} it={it} q={q} open={open} />}
           </div>;
         })}
       </> : <div className="empty" role="status">
@@ -134,5 +150,6 @@ export function Profit({ plan, scopeTest, open, stale, now, done, count }: {
         Lost deposits and relisting costs are excluded.
       </div>
     </section>
+    </>
   );
 }

@@ -105,3 +105,22 @@
   .trade-item img { width: 29px; height: 29px; }
   .trade-row .money { gap: .19em; }
 }
+.sales { margin-bottom: 16px; }
+.sales .row { flex-wrap: wrap; }
+.sales h3 { font-size: .94rem; }
+.sales .soft { font-size: .85rem; min-height: 34px; padding: 6px 12px; }
+.saved-sale { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-top: 9px; }
+.saved-sale strong { font-size: .92rem; }
+.saved-sale small { margin-top: 3px; }
+.trade-math .primary, .sell-editor .primary { width: 100%; margin-top: 15px; }
+dialog.sell-editor { width: min(450px, 95vw); }
+.sell-editor .dialog-body > * + * { margin-top: 16px; }
+.sell-editor .dialog-body > label { display: block; }
+.sell-editor .dialog-body > label.drop { display: flex; }
+.sell-editor input[type=datetime-local] {
+  display: block; width: 100%; min-width: 0; border: 1px solid var(--line);
+  color-scheme: dark; color: var(--text); background: var(--bg);
+  margin-top: 6px; border-radius: 9px; padding: 9px; font-size: .93rem;
+}
+.sell-editor .kit-reminder p { margin: 0; }
+.sell-editor .kit-reminder .device-setup { margin-top: 8px; }

@@ -80,7 +80,9 @@ export type Rule = {
   low?: number;
   high?: number;
 };
+export type Sale = { id: number; at: number; n: number; minutes: number; target?: number };
 export type Prefs = {
+  sales?: Sale[];
   watch: Record<number, Rule>;
   bag: Record<number, number>;
   modes?: Record<number, number>;

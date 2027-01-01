@@ -16,7 +16,9 @@ async function showAlert(p) {
       body: matches ? p.body : "Open the app to check your notifications.",
       icon: "/icon-192.png?v=elixir",
       data: {
-        url: matches && p.plan
+        url: matches && p.sale
+          ? "/?tab=profit&market=" + encodeURIComponent(p.key)
+          : matches && p.plan
           ? "/?tab=raid&market=" + encodeURIComponent(p.key) + "&plan=" + encodeURIComponent(p.plan)
           : "/?tab=alerts" + (matches ? "&market=" + encodeURIComponent(p.key) : ""),
       },
