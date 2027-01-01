@@ -691,7 +691,7 @@ function Companion({ profile, loginAvailable }: AccountState) {
             aria-label="Ledski Auction House"
             onClick={browse}
           >
-            <img src="/pepe-coin.webp" alt="" />
+            <img src="/pepe-elixir.webp" alt="" />
             <span>
               Ledski<small>Auction House</small>
             </span>

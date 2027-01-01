@@ -153,7 +153,7 @@ export function Welcome({
   return (
     <main className="welcome">
       <div className="welcome-brand row">
-        <img src="/pepe-coin.webp" alt="" />
+        <img src="/pepe-elixir.webp" alt="" />
         <strong>
           Ledski <span>Auction House</span>
         </strong>
