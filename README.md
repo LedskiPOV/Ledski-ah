@@ -16,12 +16,26 @@ npm run dev
 
 Open the local URL printed by Wrangler. The development command builds the client and applies migrations to a local D1 database. Restart it after editing the client. Guest mode works without Discord or push credentials. The check command runs TypeScript, the automated tests, the production build and a deployment dry run. The tests simulate market feeds, Discord and push delivery.
 
-## First deployment
+## Deploy from GitHub
 
-1. In your own Cloudflare account, create a fresh D1 database with `npx wrangler login` followed by `npx wrangler d1 create ledski-ah`. Replace the all-zero database ID in `wrangler.jsonc` with the returned ID. Keep the binding named `DB` and the migrations directory set to `drizzle`.
-2. Apply the schema with `npx wrangler d1 migrations apply DB --remote`. Verify that the two migrations succeeded.
-3. Run `npm run check` and then `npm run deploy` to publish. Open the resulting HTTPS URL. Verify that the market loads with a current timestamp and that a guest list survives a reload.
-4. For subsequent releases, you can [connect the GitHub repository to Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/git-integration/github-integration/). Use the repository root, Node 24, `npm run check` for the build and `npx wrangler deploy` for deployment. Apply any new database migrations separately before releasing code that depends on them.
+1. Open [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages), choose **Create application** and connect GitHub. Grant the Cloudflare GitHub app access to **LedskiPOV/Ledski-ah** only. Select that repository.
+2. Use the settings below. Choose a [build token](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/#api-token) with permission to deploy Workers and edit D1 in the target account. If Cloudflare generates the token, check **My Profile → API Tokens** for **Account → D1 → Edit**.
+3. Check that the D1 name `ledski-ah` is unused or belongs to this app. Choose **Save and Deploy**. Each push to `main` will run the same production command.
+4. Open the reported `workers.dev` URL. Verify the market timestamp, reload a guest list and check the hourly trigger. Discord and push require the additional settings below.
+
+| Workers Builds setting | Value |
+| --- | --- |
+| Worker name | `ledski-ah` |
+| Production branch | `main` |
+| Root directory | Repository root |
+| Build variable | `NODE_VERSION` = `24` |
+| Build command | Leave empty. The deploy command includes the build. |
+| Deploy command | `npm run deploy` |
+| Non-production branch builds | Off |
+
+`npm run deploy` runs the checks and build, creates or reuses the named D1 database, applies pending migrations from `drizzle` and then publishes the Worker. A failed check or migration stops publication. The script uses a temporary Wrangler config for the database ID. Keep the production command out of preview builds.
+
+For a manual release from the repository root, run `npm ci`, `npx wrangler login` and `npm run deploy` with the same Cloudflare account.
 
 ## Optional accounts and notifications
 
