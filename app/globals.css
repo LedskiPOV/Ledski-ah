@@ -215,6 +215,7 @@ header {
 }
 .header {
   height: 80px;
+  white-space: nowrap;
 }
 .brand {
   text-align: left;
@@ -1888,6 +1889,8 @@ dialog.raid-dialog[open] {
 }
 .welcome h1 {
   font-size: 1.6rem;
+}
+.welcome-title {
   margin-bottom: 22px;
 }
 .raid-dialog.switcher {
@@ -1966,10 +1969,18 @@ dialog.raid-dialog[open] {
 .character-button svg {
   color: var(--muted);
 }
+.character-tools {
+  min-width: 0;
+}
+.character-tools .realm {
+  flex: none;
+}
 @media (min-width: 921px) and (max-width: 1250px) {
   .character-button span {
     display: none;
   }
+}
+@media (min-width: 921px) and (max-width: 1340px) {
   .header nav {
     gap: 14px;
   }
@@ -1977,13 +1988,15 @@ dialog.raid-dialog[open] {
 @media (min-width: 921px) and (max-width: 1030px) {
   .header nav svg { display: none; }
 }
-@media (max-width: 610px) {
+@media (max-width: 720px) {
   .header .brand span { display: none; }
-  .character-tools { gap: 6px; min-width: 0; }
+}
+@media (max-width: 610px) {
+  .header, .character-tools { gap: 6px; }
   .character-button { padding: 4px; gap: 5px; font-size: 0.8125rem; }
   .character-button small { font-size: 0.75rem; max-width: 20vw; }
   .character-button img { width: 28px; height: 28px; }
-  .character-tools .realm select { max-width: 41vw; }
+  .character-tools .realm select { max-width: 32vw; text-overflow: ellipsis; }
   .class-grid button {
     flex-direction: column;
     font-size: 0.875rem;
@@ -1998,7 +2011,8 @@ dialog.raid-dialog[open] {
   .spec-grid .soft { font-size: 0.875rem; padding-inline: 3px; }
   .welcome-brand { font-size: 1.25rem; gap: 5px; }
   .welcome { gap: 16px; padding-top: 12px; }
-  .welcome h1 { font-size: 1.35rem; margin-bottom: 15px; }
+  .welcome h1 { font-size: clamp(1rem, 5vw, 1.35rem); }
+  .welcome-title { margin-bottom: 15px; }
   .spec-title { margin-top: 19px; }
   .spec-title small { font-size: 0.75rem; }
   .spec-title h3 { font-size: 0.9375rem; }
@@ -2010,9 +2024,10 @@ dialog.raid-dialog[open] {
     padding-bottom: env(safe-area-inset-bottom);
   }
 }
-@media (max-width: 369px) {
+@media (max-width: 445px) {
   .character-button svg { display: none; }
-  .character-tools .realm select { max-width: 38vw; }
+  .character-tools .realm select { padding-inline: 5px 20px; font-size: 0.75rem; }
+  .character-tools .drop svg { right: 4px; }
 }
 
 /* Raid kits */
@@ -2440,9 +2455,13 @@ dialog.consume-options {
 .prep { font-size: 0.875rem; }
 .prep div { padding: 7px 0; border-top: 1px solid var(--line); }
 
-@media (max-width: 350px) {
-  .character-tools .realm select { max-width: 46vw; }
+@media (max-width: 385px) {
+  .character-tools .realm { flex: 0 1 auto; min-width: 0; }
+  .character-tools .realm select { min-width: 0; max-width: 46vw; }
+  .character-button { flex: none; }
   .character-button span { display: none; }
+}
+@media (min-width: 340px) and (max-width: 385px) {
   .character-button svg { display: block; }
 }
 

@@ -1,10 +1,25 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
-import { Cloud, MonitorSmartphone } from "lucide-react";
+import { Check, Cloud, MonitorSmartphone } from "lucide-react";
 import { InstallApp } from "./install";
 import styles from "./account.module.css";
 
 export type AccountState = { profile: string; loginAvailable: boolean };
+
+export function DiscordAccess({ profile, loginAvailable }: AccountState) {
+  if (profile !== "guest")
+    return (
+      <span className={styles.connected} role="status" aria-label="Signed in with Discord">
+        <Check size={16} /> Discord
+      </span>
+    );
+  if (!loginAvailable) return null;
+  return (
+    <a className={styles.login} href="/auth/login">
+      Sign in with <strong>Discord</strong>
+    </a>
+  );
+}
 
 export function Account({ profile, loginAvailable }: AccountState) {
   const guest = profile === "guest";
@@ -26,9 +41,6 @@ export function Account({ profile, loginAvailable }: AccountState) {
         </div>
       </div>
       <div className={styles.actions}>
-        {guest && loginAvailable && (
-          <a className="soft" href="/auth/login">Sign in with Discord</a>
-        )}
         {!guest && (
           <form action="/auth/logout" method="post">
             <button className="soft" type="submit">Sign out</button>

@@ -63,7 +63,7 @@ import {
   type Selection,
 } from "./plan";
 import { EditRule, Alerts } from "./alerts";
-import { Account, Session, type AccountState } from "./account";
+import { Account, DiscordAccess, Session, type AccountState } from "./account";
 import { CharacterButton, CharacterPicker, Dialog, Welcome } from "./character";
 import { kitDefaults, presetById, type Preset } from "../lib/kits";
 
@@ -672,9 +672,10 @@ function Companion({ profile, loginAvailable }: AccountState) {
   };
   if (!hydrated)
     return <main className="welcome" aria-label="Loading Ledski Auction House" />;
+  const discord = <DiscordAccess profile={profile} loginAvailable={loginAvailable} />;
   if (!character)
     return (
-      <Welcome choose={pickSpec}>
+      <Welcome choose={pickSpec} discord={discord}>
         <Account profile={profile} loginAvailable={loginAvailable} />
       </Welcome>
     );
@@ -715,6 +716,7 @@ function Companion({ profile, loginAvailable }: AccountState) {
             })}
           </nav>
           <div className="character-tools row">
+            {discord}
             <CharacterButton
               preset={character}
               change={() => switchCharacter(true)}
