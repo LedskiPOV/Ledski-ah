@@ -13,6 +13,7 @@ import { breakdown } from "../lib/basket";
 import {
   applyKit,
   bombs,
+  defaultBombs,
   kitDefaults,
   kitQuantity,
   maxKits,
@@ -62,9 +63,9 @@ function Editor({
   const defaults = kitDefaults(preset, draft.engineering);
   const toggleEngineering = () => {
     const next = { ...draft.items };
-    for (const id of bombs) {
+    for (const id of draft.engineering ? bombs : defaultBombs) {
       if (draft.engineering) delete next[id];
-      else next[id] = kitQuantity(id);
+      else next[id] ??= kitQuantity(id);
     }
     set({ ...draft, engineering: !draft.engineering, items: next });
   };
@@ -221,7 +222,7 @@ function Editor({
 }
 
 function KitPreview({ kit }: { kit: RaidKit }) {
-  const ids = kitSections(presetById.get(kit.preset)!, kit.engineering)
+  const ids = kitSections(presetById.get(kit.preset)!, kit.engineering, kit.items)
     .flatMap((section) => section.groups.flatMap((group) => group.ids))
     .filter((id) => kit.items[id]);
   return (

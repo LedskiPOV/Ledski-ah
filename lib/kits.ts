@@ -231,7 +231,8 @@ export type RaidKit = {
   items: Prefs["bag"];
   plan?: SavedPlan;
 };
-export const bombs = [10507, 10646];
+export const defaultBombs = [18641, 10646];
+export const bombs = [...defaultBombs, 10507];
 export const optionalPots = [5634, 3387];
 export const maxKits = 50;
 export const presetById = new Map(presets.map((p) => [p.id, p]));
@@ -252,7 +253,7 @@ export function kitDefaults(p: Preset, engineering = true): RaidKit {
     12217,
     ...p.enchants,
     ...(p.mana ? [20520] : []),
-    ...(engineering ? bombs : []),
+    ...(engineering ? defaultBombs : []),
     ...p.potions,
     ...(p.extras || []),
   ];
@@ -288,7 +289,8 @@ export function validKits(kits: RaidKit[] | undefined) {
             ([id, n]) =>
               String(+id) === id &&
               isKitItem(+id) &&
-              (k.engineering || !bombs.includes(+id)) &&
+              // Older kits could manually select Dense Dynamite with Engineering off.
+              (k.engineering || +id === 18641 || !bombs.includes(+id)) &&
               Number.isInteger(n) &&
               n >= 1 &&
               n <= 9999,
