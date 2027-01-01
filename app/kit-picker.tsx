@@ -279,7 +279,7 @@ export function KitPicker({
   change: (next: Bag) => void;
 }) {
   const [target, open] = useState<Target>();
-  const sections = kitSections(preset, engineering);
+  const sections = kitSections(preset, engineering, bag);
   const coverage = kitCoverage(bag, preset);
   const row = (group: KitGroup, id?: number) => {
     const covered = !id ? coverage.empty(group) : undefined;

@@ -7,10 +7,10 @@ export type KitSection = { title: string; add: string; groups: KitGroup[] };
 // These are shopping slots, not restrictions on which supplies can be packed.
 // Use WoWSims Forever's groupName and potion classes (same snapshot as kits.ts).
 // Give dual-purpose potions a single home so each item has exactly one quantity.
-export function kitSections(p: Preset, engineering: boolean): KitSection[] {
+export function kitSections(p: Preset, engineering: boolean, bag?: Prefs["bag"]): KitSection[] {
   const available = new Set(
     items
-      .filter((i) => isKitItem(i.id) && (engineering || !bombs.includes(i.id)))
+      .filter((i) => isKitItem(i.id) && (engineering || !bombs.includes(i.id) || (i.id === 18641 && bag?.[i.id])))
       .map((i) => i.id),
   );
   const group = (label: string, ids: number[], pinned = false) => ({
