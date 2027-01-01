@@ -87,6 +87,7 @@ test("Successful exchange, session rotation, expiry and same-origin sign out", a
   let expected;
   t.mock.method(globalThis, "fetch", async (url, init) => {
     assert.equal(init.redirect, "error");
+    assert.match(init.headers["User-Agent"], /^DiscordBot \(https:\/\/ah\.ledski\.workers\.dev, [\d.]+\)$/);
     if (url === "https://discord.com/api/oauth2/token") {
       assert.equal(init.method, "POST");
       assert.equal(init.body.get("code_verifier"), expected);
@@ -131,6 +132,8 @@ test("Provider errors do not start a session or expose upstream responses", asyn
   const { path, cookie } = await start(env);
   const res = await auth(req(path, cookie), env);
   assert.equal(res.status, 503);
-  assert.doesNotMatch(await res.text(), /test-only error/);
+  const body = await res.text();
+  assert.doesNotMatch(body, /test-only error/);
+  assert.match(body, /Reference token-400/);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sessions").get().n, 0);
 });
