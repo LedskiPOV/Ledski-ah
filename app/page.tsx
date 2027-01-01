@@ -37,6 +37,10 @@ import {
   type Snapshot,
   type Hit,
 } from "../lib/market";
+import { PushSettings } from "./reminder";
+import { premium } from "../lib/economy";
+import { PriceCheck } from "./economy";
+import { Recipes } from "./professions";
 import { breakdown } from "../lib/basket";
 import { timing, type Slot } from "../lib/timing";
 import {
@@ -120,23 +124,32 @@ function Detail({
     inList = p.bag[it.id];
   const [n, change] = useState(inList || 1),
     [mode, setMode] = useState(
-      p.modes?.[it.id] ?? (it.craft ? 3 : it.quest ? 1 : 0),
+      it.quest ? 1 : (p.modes?.[it.id] ?? 0),
     );
   const slots = useMemo(() => timing(h?.points || []), [h]);
   const [showCost, setCost] = useState(false);
-  const add = () => {
-    save({
-      ...p,
-      bag: { ...p.bag, [it.id]: n },
-      modes: { ...p.modes, [it.id]: mode },
-    });
-    notify("Raid list updated · " + n + " × " + it.name);
+  const [warning, warn] = useState<ReturnType<typeof premium>>();
+  const add = (confirmed?: number) => {
+    const diff = mode === 0 && !confirmed && premium(snap, it.id, n);
+    if (diff) return warn(diff);
+    warn(undefined);
+    const id = confirmed ?? it.id;
+    const bag = { ...p.bag }, modes = { ...p.modes };
+    if (id !== it.id) {
+      delete bag[it.id];
+      delete modes[it.id];
+    }
+    bag[id] = id === it.id ? n : Math.max(n, bag[id] || 0);
+    modes[id] = mode;
+    save({ ...p, bag, modes });
+    notify("Raid list updated · " + bag[id] + " × " + byId[id].name);
   };
   const diff = pct(q.ask, q.open);
   const normal = reference(h?.points ?? []);
   const versus = pct(q.ask, normal);
   return (
     <section className="panel detail">
+      {warning && <PriceCheck difference={warning} close={() => warn(undefined)} choose={add} />}
       <div className="mobileback">
         <button onClick={back}>
           <ChevronLeft size={18} /> Market
@@ -516,7 +529,7 @@ function Companion({ profile, loginAvailable }: AccountState) {
   const planner = useMemo(() => {
     const bagIds = Object.keys(p.bag).map(Number);
     const mats = snap
-      ? breakdown(snap.quotes, p.bag, p.modes)
+      ? breakdown(snap.quotes, p.bag, p.modes, p.professions ?? {})
           .lines.filter((l) => !l.vendor)
           .map((l) => l.it.id)
       : [];
@@ -666,7 +679,11 @@ function Companion({ profile, loginAvailable }: AccountState) {
       </Welcome>
     );
   return (
-    <>
+    <PushSettings.Provider value={{ market, profile, publicKey: pub, loginAvailable }}>
+    <Recipes.Provider key={market} value={{
+      book: p.professions ?? {}, ready,
+      save: (professions) => save({ ...p, professions }),
+    }}>
       <header>
         <div className="container header">
           <button
@@ -674,7 +691,7 @@ function Companion({ profile, loginAvailable }: AccountState) {
             aria-label="Ledski Auction House"
             onClick={browse}
           >
-            <img src="/ledski.png" alt="" />
+            <img src="/pepe-coin.webp" alt="" />
             <span>
               Ledski<small>Auction House</small>
             </span>
@@ -887,14 +904,15 @@ function Companion({ profile, loginAvailable }: AccountState) {
                   <div className="empty">
                     {!query && group === 1 ? (
                       <>
-                        <Star size={28} />
+                        <img className="mascot" src="/pepe-bell.webp" alt="" />
                         <h3>Start your watchlist</h3>
                         <p>Tap a star to track prices and set ±15% alerts.</p>
                       </>
                     ) : (
                       <>
-                        No matches.{" "}
-                        <button onClick={browse}>Clear filters</button>
+                        <img className="mascot" src="/pepe-search.webp" alt="" />
+                        <h3>No matches</h3>
+                        <button className="gold" onClick={browse}>Clear filters</button>
                       </>
                     )}
                   </div>
@@ -1068,8 +1086,8 @@ function Companion({ profile, loginAvailable }: AccountState) {
               </button>
             </div>
             <p>
-              For iPhone, open in Safari and choose Share, then Add to Home
-              Screen.{loginAvailable && " Open the new app, sign in and enable notifications under Alerts."}
+              On iPhone, use the Share button in the Safari or Chrome toolbar
+              and choose Add to Home Screen.{loginAvailable && " Open the new app, sign in and enable notifications under Alerts."}
             </p>
             <h3>Raid kits</h3>
             <p>
@@ -1105,8 +1123,8 @@ function Companion({ profile, loginAvailable }: AccountState) {
             </p>
             <h3>Crafting</h3>
             <p>
-              Best price compares buying, crafting and mixing the two per item.
-              Costs assume the professions and recipes are available. Vendor
+              New lists buy finished items. Save learned recipes in Raid list → Professions
+              to craft only when cheaper. Manual crafting may require someone else. Vendor
               supplies use undiscounted prices per unit. Fees, deposits, travel,
               procs and leftover resale are excluded.
             </p>
@@ -1123,6 +1141,7 @@ function Companion({ profile, loginAvailable }: AccountState) {
           {msg}
         </div>
       )}
-    </>
+    </Recipes.Provider>
+    </PushSettings.Provider>
   );
 }

@@ -1,4 +1,4 @@
-import { api, runChecks } from "./auctions";
+import { api, runChecks, runReminders } from "./auctions";
 import { auth } from "./auth";
 
 export default {
@@ -8,9 +8,16 @@ export default {
     if (pathname.startsWith("/api/")) return api(request, env);
     return new Response("Not found", { status: 404 });
   },
-  async scheduled(_controller, env) {
-    await runChecks(env);
-    await env.DB.prepare("DELETE FROM sessions WHERE expires_at <= ?")
-      .bind(Date.now()).run();
+  async scheduled(controller, env) {
+    const reminders = runReminders(env);
+    if (new Date(controller.scheduledTime).getUTCMinutes() === 30) {
+      await Promise.all([
+        reminders,
+        runChecks(env),
+        env.DB.prepare("DELETE FROM sessions WHERE expires_at <= ?")
+          .bind(Date.now())
+          .run(),
+      ]);
+    } else await reminders;
   },
 } satisfies ExportedHandler<Cloudflare.Env>;

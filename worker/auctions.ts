@@ -13,6 +13,7 @@ import {
   reference,
   signal,
   coins,
+  time,
   type History,
   type House,
   type Prefs,
@@ -20,7 +21,10 @@ import {
   type Hit,
 } from "../lib/market";
 import { currentProfile, loginAvailable } from "./auth";
-import { validKits } from "../lib/kits";
+import { validProfessions } from "../lib/professions";
+import { reminderAt, visitCheck, osloWhen } from "../lib/visit-check";
+import { osloDeadline } from "../lib/session-plan";
+import { validKits, type RaidKit } from "../lib/kits";
 import { project, historyOf } from "../lib/source";
 import {
   buildPushPayload,
@@ -172,6 +176,7 @@ async function deliver(
   body: string,
   key: string,
   profile: string,
+  plan?: { created: number; at: number },
 ) {
   if (
     !allowPush(sub) ||
@@ -182,8 +187,11 @@ async function deliver(
     throw Error("Push not configured");
   const init = await buildPushPayload(
     {
-      data: { title, body, key, profile },
-      options: { ttl: 3200, urgency: "normal" },
+      data: { title, body, key, profile, plan: plan?.created ?? null },
+      options: {
+        ttl: plan ? Math.max(0, Math.floor((plan.at - Date.now()) / 1000)) : 3200,
+        urgency: plan ? "high" : "normal",
+      },
     },
     sub,
     {
@@ -305,6 +313,7 @@ function valid(p: Prefs) {
       ([i, m]) => byId[+i] && [0, 1, 2, 3, 4].includes(m),
     ) &&
     validKits(p.kits) &&
+    validProfessions(p.professions) &&
     keys.length <= 36 &&
     bag.length <= Object.keys(byId).length &&
     [...keys, ...bag].every((id) => /^\d+$/.test(id) && byId[+id]) &&
@@ -352,6 +361,109 @@ export async function runChecks(env: Cloudflare.Env) {
   }
   await loadMarket(db, markets[0]).catch(() => null);
   return checks;
+}
+
+// Read just opted-in kits with a visit coming up. Device ownership and the
+// preference revision are both rechecked when claiming each notification.
+export async function runReminders(env: Cloudflare.Env, now = Date.now()) {
+  const db = env.DB;
+  await db
+    .prepare("DELETE FROM records WHERE key GLOB 'remind.*' AND at<=?")
+    .bind(now)
+    .run();
+  const rows = await db
+    .prepare(
+      "SELECT p.key,p.at,k.value AS kit FROM records p, json_each(p.data,'$.kits') k " +
+        "WHERE p.key GLOB 'prefs.u*.*' AND json_extract(k.value,'$.reminderMinutes') IN (15,30,60) " +
+        "AND EXISTS (SELECT 1 FROM json_each(k.value,'$.plan.result.sessions') v " +
+        "WHERE json_extract(v.value,'$.at') > ? AND json_extract(v.value,'$.at') <= ?)",
+    )
+    .bind(now, now + H)
+    .all<{ key: string; at: number; kit: string }>();
+  const prices = new Map<string, Snapshot | null>();
+  let sent = 0;
+  for (const row of rows.results) {
+    const match = /^prefs\.(u[0-9]+)\.([^.]+)$/.exec(row.key);
+    if (!match) continue;
+    const [, profile, key] = match;
+    const house = markets.find((h) => h.key === key);
+    const kit: RaidKit = JSON.parse(row.kit);
+    const plan = kit.plan;
+    if (!house || !plan || !kit.reminderMinutes) continue;
+    const visit = plan.result.sessions.find(
+      (v) =>
+        v.at > now &&
+        reminderAt(v.at, kit.reminderMinutes!) <= now &&
+        v.lines.some((l) => !plan.bought.includes(l.id)),
+    );
+    if (!visit || visit.at >= osloDeadline(plan.config.deadline)) continue;
+    const devices = await db
+      .prepare("SELECT key,data FROM records WHERE key GLOB ?")
+      .bind("device." + profile + ".*")
+      .all<{ key: string; data: string }>();
+    if (!devices.results.length) continue;
+    if (!prices.has(key))
+      prices.set(key, await loadMarket(db, house).catch(() => null));
+    const snap = prices.get(key);
+    const change = snap && visitCheck(plan, visit, snap, now);
+    const remaining = visit.lines.filter(
+      (l) => !plan.bought.includes(l.id),
+    ).length;
+    const message =
+      time(visit.at) +
+      "–" +
+      time(visit.until) +
+      " Oslo · " +
+      remaining +
+      (remaining === 1 ? " item left" : " items left") +
+      (change
+        ? "\nUp " +
+          change.percent +
+          "% in 1h (+" +
+          coins(change.extra) +
+          "). " +
+          (change.later
+            ? "Consider waiting until " + osloWhen(change.later.at) + "."
+            : "Last available window.")
+        : "");
+    for (const device of devices.results) {
+      if (
+        device.key.slice(0, device.key.lastIndexOf(".")) !==
+        "device." + profile
+      )
+        continue;
+      const marker = ["remind", device.key, key, plan.created, visit.at].join(
+        ".",
+      );
+      const claimed = await db
+        .prepare(
+          "INSERT OR IGNORE INTO records(key,data,at) SELECT ?,'{}',? " +
+            "WHERE EXISTS(SELECT 1 FROM records WHERE key=? AND at=?) " +
+            "AND EXISTS(SELECT 1 FROM records WHERE key=? AND data=?) RETURNING at",
+        )
+        .bind(marker, visit.at, row.key, row.at, device.key, device.data)
+        .first();
+      if (!claimed) continue;
+      const status = await deliver(
+        env,
+        JSON.parse(device.data),
+        kit.name + " · " + house.label,
+        message,
+        key,
+        profile,
+        { created: plan.created, at: visit.at },
+      ).catch(() => 0);
+      if (status >= 200 && status < 300) sent++;
+      else if (status === 404 || status === 410)
+        await db
+          .prepare("DELETE FROM records WHERE key=? AND data=?")
+          .bind(device.key, device.data)
+          .run();
+      else
+        await db.prepare("DELETE FROM records WHERE key=?").bind(marker).run();
+    }
+  }
+  return sent;
 }
 
 export async function api(req: Request, env: Cloudflare.Env) {
@@ -462,7 +574,7 @@ export async function api(req: Request, env: Cloudflare.Env) {
           env,
           sub,
           "Ledski Auction House",
-          "Price alerts are enabled for this device.",
+          "This device can receive price alerts and purchase reminders.",
           key,
           profile,
         );

@@ -218,16 +218,16 @@ header {
 }
 .brand {
   text-align: left;
-  gap: 6px;
-  margin-left: -9px;
+  gap: 12px;
+  margin-left: 0;
   line-height: 1.05;
   font-size: 1.48rem;
   letter-spacing: -0.055em;
   font-weight: 760;
 }
 .brand img {
-  width: 68px;
-  height: 68px;
+  width: 60px;
+  height: 60px;
   object-fit: contain;
 }
 .brand small {
@@ -905,6 +905,9 @@ footer div {
   text-align: center;
   font-size: 0.94rem;
 }
+.mascot { width: 76px; height: 76px; display: block; margin: 0 auto; }
+.empty:has(.mascot) { padding-block: 32px; }
+.empty:has(.mascot) button { margin: 10px auto 0; min-height: 40px; }
 .empty h3 {
   margin: 12px 0 0;
   color: var(--text);
@@ -1186,8 +1189,8 @@ input[type="checkbox"] {
     font-size: 0.875rem;
   }
   .brand img {
-    width: 56px;
-    height: 56px;
+    width: 48px;
+    height: 48px;
   }
   .brand {
     font-size: 1.22rem;
@@ -1232,8 +1235,8 @@ input[type="checkbox"] {
     height: 72px;
   }
   .brand img {
-    width: 62px;
-    height: 62px;
+    width: 54px;
+    height: 54px;
   }
   .brand {
     font-size: 1.3rem;
@@ -1366,12 +1369,12 @@ input[type="checkbox"] {
     width: calc(100% - 24px);
   }
   .brand img {
-    width: 54px;
-    height: 54px;
+    width: 46px;
+    height: 46px;
   }
   .brand {
     font-size: 1.18rem;
-    margin-left: -6px;
+    margin-left: 0;
     gap: 2px;
   }
   .brand small {
@@ -1748,8 +1751,8 @@ input[type="checkbox"] {
     height: 31px;
   }
   .brand img {
-    width: 46px;
-    height: 46px;
+    width: 38px;
+    height: 38px;
   }
   .brand {
     font-size: 1.02rem;
@@ -2453,3 +2456,271 @@ dialog.consume-options {
 .plan-kits:hover { border-color: var(--gold); }
 .plan-kits small { margin-top: 3px; }
 .plan-kits > span:last-child { font-size: 0.875rem; font-weight: 600; }
+
+.profession-entry {
+  width: 100%;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+  text-align: left;
+  font-size: 0.91rem;
+}
+.profession-entry:hover strong {
+  color: var(--gold);
+}
+.recipe-head {
+  padding: 0 var(--pad);
+  border-bottom: 1px solid var(--line);
+}
+.recipe-head .search {
+  width: 100%;
+}
+.recipe-head input {
+  font-size: 1rem;
+}
+.recipe-link {
+  color: var(--gold);
+  font-weight: 570;
+  font-size: 0.875rem;
+  min-height: 40px;
+  gap: 4px;
+}
+.recipe-link.rose {
+  color: var(--red);
+}
+.recipe-editor .dialog-bottom:has(.rose) {
+  padding-top: 0;
+}
+.recipe-row {
+  display: flex;
+  width: 100%;
+  min-height: 49px;
+  font-size: 0.9rem;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.recipe-row .item-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 5px;
+}
+.recipe-row input {
+  margin-left: auto;
+}
+.recipe-row:has(:checked) {
+  color: var(--green);
+}
+.recipe-row:hover {
+  background: var(--raised);
+}
+.recipe-editor section + section {
+  margin-top: 20px;
+}
+.recipe-editor h3 {
+  color: var(--gold);
+  font-size: 0.875rem;
+  margin-bottom: 4px;
+}
+.craft-warning {
+  display: flex;
+  gap: 10px;
+  color: #e0c89e;
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 0.875rem;
+  background: #f6c4560e;
+  border: 1px solid #f6c45640;
+  margin: 12px 0;
+}
+.craft-warning > svg {
+  margin-top: 2px;
+}
+.craft-warning strong,
+.craft-warning > svg {
+  color: var(--gold);
+}
+.craft-warning summary,
+.raid-dialog .craft-warning summary {
+  cursor: pointer;
+  padding: 6px 0 0;
+  color: var(--text);
+}
+.craft-warning .recipe-link {
+  min-height: 32px;
+  margin: 2px 0 -5px;
+}
+
+.match-switch {
+  font-size: 0.8125rem;
+  color: #bcdccc;
+  line-height: 1.4;
+  margin: 0 0 12px;
+  gap: 9px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: #56d8a00b;
+}
+.match-switch button {
+  color: var(--gold);
+  min-height: 36px;
+  font-weight: 550;
+}
+.kit-substitution {
+  margin-top: 9px;
+  color: var(--green);
+}
+.economy {
+  margin: 1px 0 6px;
+  font-size: 0.8125rem;
+}
+.economy button,
+.economy summary,
+.raid-dialog .economy summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.8125rem;
+  color: #88dec0;
+  min-height: 34px;
+  padding: 5px 8px;
+  text-align: left;
+  cursor: pointer;
+  list-style: none;
+  width: 100%;
+  line-height: 1.45;
+}
+.economy summary::-webkit-details-marker {
+  display: none;
+}
+.economy details[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.economy details[open] {
+  border-radius: 8px;
+  background: #10161c;
+}
+.economy button:hover,
+.economy summary:hover {
+  color: var(--green);
+}
+.comparison {
+  padding: 2px 10px 10px;
+}
+.comparison .row {
+  padding: 8px 0;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.comparison .item-icon,
+.price-check .item-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+}
+.comparison small {
+  font-size: 0.77rem;
+}
+.comparison > small:not(:first-child) {
+  margin-top: 6px;
+}
+.comparison button {
+  color: var(--gold);
+  padding-inline: 0;
+}
+.consume-option:has(.option-price) {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.option-price {
+  order: 5;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 3px 6px;
+  margin-left: 42px;
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.price-check .wide {
+  min-height: 48px;
+  white-space: normal;
+  padding-block: 7px;
+}
+.price-check .wide + .wide {
+  margin-top: 9px;
+}
+.price-check [role="alert"] {
+  margin: 18px 0;
+  font-size: 0.94rem;
+  color: #d6dbe4;
+}
+.price-check [role="alert"] strong {
+  color: var(--gold);
+}
+@media (max-width: 610px) {
+  .option-price {
+    margin-left: 39px;
+  }
+  .match-switch {
+    font-size: 0.78rem;
+  }
+}
+.kit-reminder {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #191e26;
+  font-size: 0.91rem;
+}
+.kit-reminder label {
+  font-weight: 590;
+  cursor: pointer;
+}
+.kit-reminder small {
+  font-size: 0.81rem;
+  font-weight: 420;
+  line-height: 1.45;
+}
+.kit-reminder > .row + .row {
+  margin: 10px 0;
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+.kit-reminder select {
+  min-height: 38px;
+}
+.kit-reminder > small,
+.kit-reminder > .device-setup {
+  margin-top: 8px;
+}
+.kit-reminder > .device-setup {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.kit-reminder .device-setup p {
+  margin: 0 0 8px;
+  font-size: 0.82rem;
+}
+.kit-reminder .device-setup .primary {
+  width: 100%;
+}
+.visit-check {
+  padding: 12px;
+  margin-top: 10px;
+  border: 1px solid #f6c45650;
+  background: #f6c4560c;
+  border-radius: 10px;
+  font-size: 0.875rem;
+}
+.visit-check p {
+  margin: 6px 0 0;
+  color: #ddd8ce;
+}
+.visit-check button {
+  margin-top: 10px;
+  min-height: 44px;
+  white-space: normal;
+}

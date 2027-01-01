@@ -12,18 +12,21 @@ export type Supply = {
 export function supplies(
   quotes: Snapshot["quotes"],
   bag: Prefs["bag"],
-  best: boolean,
+  best = false,
+  professions: Prefs["professions"] = {},
 ) {
-  const modes = best
-    ? {}
-    : Object.fromEntries(Object.keys(bag).map((id) => [id, 0]));
-  const bill = breakdown(quotes, bag, modes);
+  const modes = best ? craftModes(bag) : {};
+  const bill = breakdown(quotes, bag, modes, professions);
   const source: Supply = {
     best,
     needs: Object.fromEntries(bill.lines.map(({ it, n }) => [it.id, n])),
     steps: craftOrder(bill.made),
   };
   return { source, total: bill.total };
+}
+
+export function craftModes(bag: Prefs["bag"]) {
+  return Object.fromEntries(Object.keys(bag).map((id) => [id, 3]));
 }
 
 export function purchases(quotes: Snapshot["quotes"], source: Supply) {

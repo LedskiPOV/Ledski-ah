@@ -3,6 +3,8 @@ import { useRef, useState } from "react";
 import { Check, Copy, FileOutput } from "lucide-react";
 import type { Prefs, Snapshot } from "../lib/market";
 import { auctionatorList } from "../lib/auctionator";
+import { craftModes } from "../lib/kit-shopping";
+import { CraftWarning, useRecipes } from "./professions";
 import { Dialog } from "./character";
 
 type ExportProps = {
@@ -12,6 +14,7 @@ type ExportProps = {
   modes?: Prefs["modes"];
   bought?: number[];
   session?: boolean;
+  sessionCrafts?: number[];
 };
 
 export function ExportButton(props: ExportProps) {
@@ -38,19 +41,22 @@ function ExportDialog({
   modes,
   bought,
   session,
+  sessionCrafts,
   close,
 }: ExportProps & { close: () => void }) {
+  const { book } = useRecipes();
   const [shopping, setShopping] = useState(!!bought);
   const [listName, rename] = useState("Ledski - " + name);
   const [copied, setCopied] = useState("");
   const [manual, fallback] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
-  const { text, entries } = auctionatorList(
+  const { text, entries, made } = auctionatorList(
     listName,
     snap.quotes,
     bag,
-    shopping ? (modes ?? {}) : undefined,
+    shopping ? (bought ? modes : craftModes(bag)) : undefined,
     shopping ? bought : [],
+    book,
   );
   const copy = async () => {
     try {
@@ -69,16 +75,18 @@ function ExportDialog({
         {!session && (
           <div className="segment export-mode">
             <button
+              aria-pressed={!shopping}
               className={!shopping ? "on" : ""}
               onClick={() => setShopping(false)}
             >
               Finished items
             </button>
             <button
+              aria-pressed={shopping}
               className={shopping ? "on" : ""}
               onClick={() => setShopping(true)}
             >
-              {bought ? "Shopping list" : "Best price"}
+              {bought ? "Shopping list" : "Craft if cheaper"}
             </button>
           </div>
         )}
@@ -88,11 +96,12 @@ function ExportDialog({
             : shopping
               ? bought
                 ? "Uses your sourcing choices and skips items marked bought."
-                : "Includes the materials for items that are cheaper to craft."
+                : "Uses your learned recipes when they save gold."
               : "Buy the finished consumables directly."}
           {!session &&
             " Quest rewards become turn-in materials. Vendor supplies are left out."}
         </p>
+        <CraftWarning ids={sessionCrafts ?? [...made.keys()]} automatic={shopping && !bought} frozen={session} />
         {text ? (
           <>
             <label className="field">

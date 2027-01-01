@@ -20,6 +20,7 @@ import {
   type Item,
   type History,
 } from "../lib/market";
+import { InstallApp, isAppleMobile, isInstalled } from "./install";
 import { Price, Icon } from "./visual";
 import type { Shared } from "./plan";
 
@@ -176,10 +177,12 @@ export function EditRule({
   );
 }
 export function Device({
+  compact = false,
   publicKey,
   market,
   profile,
 }: {
+  compact?: boolean;
   profile: string;
   publicKey: string;
   market: string;
@@ -187,12 +190,7 @@ export function Device({
   const [state, set] = useState("checking"),
     [msg, say] = useState("");
   useEffect(() => {
-    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
-    if (
-      ios &&
-      !window.matchMedia("(display-mode: standalone)").matches &&
-      !(navigator as any).standalone
-    ) {
+    if (isAppleMobile() && !isInstalled()) {
       set("install");
       return;
     }
@@ -217,7 +215,7 @@ export function Device({
       .then((sub) => {
         const enabled = localStorage.getItem("deviceEnabled");
         const matches = enabled === profile;
-        set(sub && matches ? "on" : "off");
+        set(sub && matches && Notification.permission === "granted" ? "on" : "off");
       })
       .catch(() => set("unsupported"));
   }, [profile]);
@@ -276,21 +274,26 @@ export function Device({
       );
     }
   };
+  if (compact && state === "on")
+    return <small className="mint" role="status">Notifications enabled on this device</small>;
   return (
-    <div className="panel inset">
-      <div className="row">
+    <div className={compact ? "device-setup" : "panel inset"}>
+      {!compact && <div className="row">
         <Smartphone size={21} />
         <h2>Device notifications</h2>
-      </div>
+      </div>}
       <p className="small">
         {state === "install"
-          ? "In Safari, tap Share, then Add to Home Screen. Open Ledski AH from the new icon to enable push notifications."
+          ? "Add Ledski AH to your Home Screen first. Open the new icon to enable notifications."
           : state === "denied"
             ? "Allow notifications for Ledski AH in your device settings."
             : state === "unsupported"
               ? "Web Push is unavailable in this browser. On iPhone, open the app from your Home Screen."
-              : "Get a notification when a watched item crosses a threshold. It must return inside the range before another alert of the same kind."}
+              : compact
+                ? "Enable notifications on this device to receive reminders. This sends a test."
+                : "Enable push for purchase reminders and price alerts. Turn on reminders in each kit. Starred items send a new alert when prices cross your threshold again."}
       </p>
+      {state === "install" && <InstallApp />}
       {["on", "off", "working"].includes(state) && (
         <div className="row">
           <button
@@ -364,7 +367,7 @@ export function Alerts({
         </p>
         {ids.length === 0 && (
           <div className="empty">
-            <Bell size={34} />
+            <img className="mascot" src="/pepe-bell.webp" alt="" />
             <h3>No items tracked yet</h3>
             <p>Tap a star in Market to track an item.</p>
           </div>
@@ -446,7 +449,7 @@ export function Alerts({
             <p className="small">
               Guest kits and lists stay in this browser.{" "}
               {loginAvailable
-                ? "Sign in to sync a separate set of lists across devices and get price alerts."
+                ? "Sign in to sync a separate set of lists across devices and get price alerts and purchase reminders."
                 : "Check your starred items here. Account sync and notifications are currently unavailable."}
             </p>
             {loginAvailable && (

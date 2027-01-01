@@ -1,7 +1,9 @@
 "use client";
-import { useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronDown, CircleAlert, Plus, Search, X } from "lucide-react";
-import { byId, type Prefs } from "../lib/market";
+import { premium } from "../lib/economy";
+import { EconomyTip, OptionPrice, PriceCheck } from "./economy";
+import { byId, type Prefs, type Snapshot } from "../lib/market";
 import { kitQuantity, optionalPots, type Preset } from "../lib/kits";
 import {
   changeKitPick,
@@ -55,21 +57,25 @@ function PickDetails({
 // A slot swaps one pick. The section's Add button lets you pack several at
 // once, including alternatives in the same stat group for different fights.
 function Choices({
+  snap,
   preset,
   target,
   bag,
   close,
   change,
 }: {
+  snap: Snapshot;
   preset: Preset;
   target: Target;
   bag: Bag;
   close: () => void;
-  change: (next: Bag) => void;
+  change: (next: Bag, keep?: number[]) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, search] = useState("");
   const [picks, setPicks] = useState(bag);
+  const [warning, warn] = useState<ReturnType<typeof premium>>();
+  const [keep, pin] = useState<number[]>([]);
   const slot = "group" in target ? target : undefined;
   // Put backup flasks after the elixirs in the multi-picker. The main
   // Flask dropdown still replaces just the flask the user tapped.
@@ -143,11 +149,21 @@ function Choices({
     };
   }, [slot]);
 
-  const choose = (id?: number) => {
+  const quantity = (id: number) => slot
+    ? changeKitPick(bag, slot.id, id)[id] ?? kitQuantity(id)
+    : bag[id] || kitQuantity(id);
+  const choose = (id?: number, confirmed = false) => {
+    if (id && !confirmed && !picks[id]) {
+      const diff = premium(snap, id, quantity(id));
+      if (diff) return warn(diff);
+    }
+    const override = confirmed && id ? [id] : [];
+    if (slot && id === slot.id) return close();
     if (slot) {
-      change(changeKitPick(bag, slot.id, id));
+      change(changeKitPick(bag, slot.id, id), override);
       close();
     } else if (id) {
+      pin([...keep.filter((v) => v !== id), ...override]);
       setPicks(
         picks[id]
           ? changeKitPick(picks, id, undefined)
@@ -172,6 +188,7 @@ function Choices({
         if (e.target === e.currentTarget) close();
       }}
       onKeyDown={(e) => {
+        if (warning) return;
         if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
         const rows = Array.from(
           e.currentTarget.querySelectorAll<HTMLButtonElement>(
@@ -187,6 +204,13 @@ function Choices({
         ].focus();
       }}
     >
+      {warning && (
+        <PriceCheck difference={warning} close={() => warn(undefined)} choose={(id) => {
+          warn(undefined);
+          if (!slot && id === warning.to && picks[id]) return;
+          choose(id, id === warning.from);
+        }} />
+      )}
       <div className="dialog-top row split">
         <h2>{title}</h2>
         <button className="bare" aria-label="Close picker" onClick={close}>
@@ -234,6 +258,7 @@ function Choices({
                   onClick={() => choose(id)}
                 >
                   <PickDetails id={id} hint={hint} />
+                  <OptionPrice snap={snap} id={id} n={quantity(id)} />
                   {selected ? (
                     <Check size={18} className="gold" />
                   ) : (
@@ -253,7 +278,7 @@ function Choices({
           <button
             className="primary"
             onClick={() => {
-              change(picks);
+              change(picks, keep);
               close();
             }}
           >
@@ -266,17 +291,19 @@ function Choices({
 }
 
 export function KitPicker({
+  snap,
   preset,
   engineering,
   toggleEngineering,
   bag,
   change,
 }: {
+  snap: Snapshot;
   preset: Preset;
   engineering: boolean;
   toggleEngineering: () => void;
   bag: Bag;
-  change: (next: Bag) => void;
+  change: (next: Bag, keep?: number[]) => void;
 }) {
   const [target, open] = useState<Target>();
   const sections = kitSections(preset, engineering, bag);
@@ -293,7 +320,8 @@ export function KitPicker({
         ? byId[group.ids[0]].name
         : group.label;
     return (
-      <div className="consume-row row" key={id || group.label}>
+      <Fragment key={id || group.label}>
+      <div className="consume-row row">
         <button
           className={"consume-slot identity grow" + (!id ? " vacant" : "")}
           aria-label={(id ? "Change " + group.label + ", " : "Choose ") + name}
@@ -349,6 +377,13 @@ export function KitPicker({
           </>
         )}
       </div>
+      {id && !hint?.full && (
+        <EconomyTip id={id} bag={bag} snap={snap} swap={(to, n) => {
+          if (bag[to]) return;
+          change({ ...changeKitPick(bag, id, to), [to]: n });
+        }} />
+      )}
+      </Fragment>
     );
   };
   return (
@@ -409,6 +444,7 @@ export function KitPicker({
       ))}
       {target && (
         <Choices
+          snap={snap}
           preset={preset}
           target={target}
           bag={bag}

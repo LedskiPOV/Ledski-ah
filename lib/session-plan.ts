@@ -11,7 +11,7 @@ export type PlanConfig = {
 };
 type Input = { id: number; n: number; ask: number | null; slots: Slot[] };
 type Line = { id: number; n: number; price: number | null; pattern: boolean };
-type Visit = { at: number; until: number; lines: Line[]; total: number | null };
+export type Visit = { moved?: boolean; at: number; until: number; lines: Line[]; total: number | null };
 type Candidate = {
   at: number;
   until: number;
@@ -27,7 +27,7 @@ const oslo = new Intl.DateTimeFormat("en-GB", {
 });
 
 // Use UTC arithmetic on Oslo wall-clock fields, independent of device zone.
-function local(ms: number) {
+export function osloWallTime(ms: number) {
   const offset =
     (Number(oslo.format(ms)) - new Date(ms).getUTCHours() + 24) % 24;
   return ms + offset * H;
@@ -41,7 +41,7 @@ export function osloDeadline(value: string) {
   )
     return NaN;
   // Use the first occurrence of an ambiguous autumn hour. Reject a spring gap.
-  return [wall - 2 * H, wall - H].find((ms) => local(ms) === wall) ?? NaN;
+  return [wall - 2 * H, wall - H].find((ms) => osloWallTime(ms) === wall) ?? NaN;
 }
 
 function candidates(config: PlanConfig, now: number, rows: Input[]) {
@@ -70,7 +70,7 @@ function candidates(config: PlanConfig, now: number, rows: Input[]) {
   // Walk real hours so non-existent hours are skipped and repeated hours stay
   // on the same date. Overlapping availability windows cannot duplicate a slot.
   for (let t = Math.floor(now / H) * H; t < end; t += H) {
-    const wall = local(t);
+    const wall = osloWallTime(t);
     const date = Math.floor(wall / D);
     const day = (date + 3) % 7;
     const hour = (wall / H) % 24;
@@ -285,6 +285,7 @@ export function validPlan(plan: SavedPlan | undefined) {
   for (const s of result.sessions) {
     if (
       !s ||
+      (s.moved !== undefined && typeof s.moved !== "boolean") ||
       !validTime(s.at) ||
       !validTime(s.until) ||
       s.at >= s.until ||
