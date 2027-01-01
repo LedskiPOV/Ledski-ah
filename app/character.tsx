@@ -145,9 +145,11 @@ export function CharacterPicker({
 
 export function Welcome({
   choose,
+  discord,
   children,
 }: {
   choose: (p: Preset) => void;
+  discord: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -159,7 +161,10 @@ export function Welcome({
         </strong>
       </div>
       <div className="panel inset">
-        <h1>Choose your class</h1>
+        <div className="row split welcome-title">
+          <h1>Choose your class</h1>
+          {discord}
+        </div>
         <CharacterPicker choose={choose} />
       </div>
       {children}
