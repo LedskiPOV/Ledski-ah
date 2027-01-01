@@ -25,7 +25,7 @@ Open the local URL printed by Wrangler. The development command builds the clien
 
 | Workers Builds setting | Value |
 | --- | --- |
-| Worker name | `ledski-ah` |
+| Worker name | `ah` |
 | Production branch | `main` |
 | Root directory | Repository root |
 | Build variable | `NODE_VERSION` = `24` |
