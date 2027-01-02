@@ -25,6 +25,7 @@ import {
   addonIdentity, addonKey, mergeUpload, readUpload, withLive,
   type Acks, type Live,
 } from "./addon";
+import { appendTrades, tradeAcks, ledger } from "./ledger";
 import { currentProfile, loginAvailable } from "./auth";
 import { validProfessions } from "../lib/professions";
 import { reminderAt, visitCheck, osloWhen } from "../lib/visit-check";
@@ -616,6 +617,7 @@ async function sync(
       version: 1, market: h.key, label: h.label, at, revision: row?.at ?? 0,
       prefs, averages,
       events: (state?.event ?? []).sort((a, b) => b.at - a.at).slice(0, 50),
+      ledger: { owner: profile, ack: await tradeAcks(db, scope) },
       ack: Object.fromEntries(ack ? JSON.parse(ack.data) : []),
     });
   }
@@ -633,10 +635,10 @@ async function sync(
     const revision = changed ? revisionAfter(row) : (row?.at ?? 0);
     // D1 batches roll back on an error, but a revision mismatch is a successful
     // zero-row update. Guard every statement so a lost race also saves nothing.
-    const writes = [db.prepare(
-      "UPDATE addon_keys SET last_sync=? WHERE digest=? AND " +
-        [unchanged, unchanged, unchanged].join(" AND "),
-    ).bind(Date.now(), hash, prefKey, row?.at ?? 0, ackKey, ack?.at ?? 0, liveKey, live?.at ?? 0)];
+    const guard = "digest=? AND " + [unchanged, unchanged, unchanged].join(" AND ");
+    const args = [hash, prefKey, row?.at ?? 0, ackKey, ack?.at ?? 0, liveKey, live?.at ?? 0];
+    const writes = [db.prepare("UPDATE addon_keys SET last_sync=? WHERE " + guard)
+      .bind(Date.now(), ...args)];
     const save = (key: string, old: Row | undefined, data: unknown) => {
       const value = JSON.stringify(data);
       if (value !== old?.data)
@@ -648,7 +650,12 @@ async function sync(
     if (items || live) save(liveKey, live, next.live);
     if (changed)
       writes.push(...preferenceWrites(db, scope, row, prev, next.prefs, revision, true));
-    const [result] = await db.batch(writes);
+    // Run the independent trade insert first. The optional monitor update can
+    // legitimately change zero rows. Both writes see the same revision guard.
+    const trades = upload.owner === profile ? upload.trades : undefined;
+    if (trades) writes.unshift(appendTrades(db, scope, upload.install, trades, guard, args));
+    const results = await db.batch(writes);
+    const result = results[trades ? 1 : 0];
     if (!result.meta.changes) {
       if (!(await addonIdentity(req, db))) return invalidKey();
       continue;
@@ -706,6 +713,14 @@ export async function api(req: Request, env: Cloudflare.Env, ctx: ExecutionConte
             ? sellTargets(timing(past.points), now) : [] });
       }
       return json(past);
+    }
+    if (path === "/api/investments" && !post) {
+      const profile = await currentProfile(req, env);
+      if (profile === "guest") return json({ error: "Sign in first" }, 401);
+      if (req.headers.get("X-Ledski-Profile") !== profile) return json({ error: "Account changed" }, 409);
+      const offset = Number(q.get("offset") || "0");
+      if (!Number.isSafeInteger(offset) || offset < 0) return json({}, 400);
+      return json(await ledger(db, profile + "." + key, offset));
     }
     if (path !== "/api/preferences" && path !== "/api/device" && path !== "/api/addon/key")
       return json({}, 404);

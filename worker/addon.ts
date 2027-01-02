@@ -1,4 +1,6 @@
 import { byId, D, withQuests, type Prefs, type Sale, type Snapshot } from "../lib/market";
+import { validTrades } from "./ledger";
+import type { Trade } from "../lib/ledger";
 import { recipeBook } from "../lib/professions";
 import { digest, random } from "./auth";
 
@@ -42,6 +44,8 @@ type Change = { c: number } & (
   | { type: "professions"; profession: string; ids: number[] }
 );
 type Upload = {
+  trades?: Trade[];
+  owner?: string;
   install: string;
   changes: Change[];
   items: Live["items"];
@@ -90,7 +94,8 @@ export async function readUpload(req: Request, market: string): Promise<Upload |
   }
   const changes: Change[] = (body.changes ?? []).filter((v: Change) => Number.isFinite(v?.c));
   changes.sort((a, b) => a.c - b.c);
-  return { install: body.install, items, changes };
+  if (body.trades !== undefined && (!validTrades(body.trades) || typeof body.owner !== "string")) return 400;
+  return { install: body.install, items, changes, trades: body.trades, owner: body.owner };
 }
 
 function change(p: Prefs, v: Change): Prefs {

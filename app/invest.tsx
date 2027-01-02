@@ -1,9 +1,11 @@
 "use client";
-import { useState } from "react";
-import { BellRing } from "lucide-react";
-import { days, hour, H, shortDate, type Item, type Prefs, type Sale } from "../lib/market";
+import { useContext, useEffect, useState } from "react";
+import { BellRing, RefreshCw } from "lucide-react";
+import { byId, days, hour, H, shortDate, type Item, type Prefs, type Sale } from "../lib/market";
 import { gold, invest, type Entry } from "../lib/invest";
+import type { Ledger, Trade } from "../lib/ledger";
 import { Drop, Icon, Price, signed } from "./visual";
+import { PushSettings } from "./reminder";
 import { SaleEditor } from "./sell-reminder";
 import "./invest.css";
 
@@ -99,5 +101,99 @@ export function Invest({ plan, stale, now, done, count, total, p, save, open }: 
           within 5% of the ask. Higher returns, faster turnover and earlier windows rank first. These estimates do not guarantee a sale.</p>
       </details>
     </div>
+  </section>;
+}
+
+const stamp = new Intl.DateTimeFormat("en-GB", { timeZone:"Europe/Oslo", year:"numeric",
+  month:"short", day:"numeric", hour:"2-digit", minute:"2-digit" });
+const labels = { buy:"Bought", sale:"Collected", manual:"Confirmed manually", remove:"Removed from investments" };
+
+function SaleTimes({ trade }: { trade: Trade }) {
+  const t = trade.info;
+  if (!t) return null;
+  const mins = t.sold && t.listed ? Math.floor((t.sold-t.listed)/60000) : null;
+  const duration = mins === null ? "" : mins < 1 ? "<1 min" :
+    mins < 60 ? mins + " min" : Math.floor(mins/60) + "h " + (mins%60) + "m";
+  return <details className="sale-times">
+    <summary>{!duration ? "Sale details" : t.method === "notice" ?
+      "Sold in " + duration + " · AH notice" : "Estimated time to sell · " + duration}</summary>
+    <div><span>Gross sale <Price n={t.gross} /></span><span>AH cut <Price n={t.gross-trade.proceeds} /></span></div>
+    <div>
+      {t.listed && <span>Listed {stamp.format(t.listed)}</span>}
+      {t.sold && <span>{t.method === "notice" ? "Sale notice " : "Estimated sale "}{stamp.format(t.sold)}</span>}
+      {t.mail && <span>Estimated delivery {stamp.format(t.mail)}</span>}
+      <span>Collected {stamp.format(trade.at)}</span>
+    </div>
+    {t.method === "mail" && <small>Estimated from the remaining mail lifetime assuming a 1-hour payout delay.</small>}
+  </details>;
+}
+
+function HistoryView({ data, offset, set }: { data: Ledger; offset: number; set: (n:number) => void }) {
+  const { open, realized, soldCost, proceeds, rows, more } = data;
+  return <>
+    <div className="invest-metrics ledger-totals">
+      <div><small>Open cost</small><Price n={open.reduce((v,r) => v+r.cost,0)} /></div>
+      <div><small>Cost of units sold</small><Price n={soldCost} /></div>
+      <div><small>Net proceeds</small><Price n={proceeds} /></div>
+      <div><small>Realized profit</small><Net n={realized} /></div>
+    </div>
+    {open.length > 0 && <details className="holdings" open>
+      <summary>Open positions ({open.length})</summary>
+      {open.map(r => <div className="row split" key={r.id}>
+        <Icon i={byId[r.id]} /><strong className="grow">{r.n} × {byId[r.id].name}</strong><Price n={r.cost} />
+      </div>)}
+    </details>}
+    <h3 className="ledger-heading">Transactions · Oslo time</h3>
+    {!rows.length && <div className="empty">{offset ? "No older trades." :
+      "No trades yet. Buy through Profit in LedskiAH 1.2.0-BETA or later, then sync the addon and refresh."}</div>}
+    {rows.map((r,i) => <div className="history-line" key={offset+i}>
+      <div className="row"><Icon i={byId[r.id]} />
+        <span><strong>{r.n} × {byId[r.id].name}</strong><small>{labels[r.kind]} · {stamp.format(r.at)}</small></span>
+      </div>
+      <span><small>Cost</small><Price n={r.cost} /></span>
+      {r.proceeds > 0 && <>
+        <span><small>Net proceeds</small><Price n={r.proceeds} /></span>
+        <span className="realized-net"><small>Profit</small><Net n={r.proceeds-r.cost} /></span>
+        <SaleTimes trade={r} />
+      </>}
+    </div>)}
+    {(more || offset > 0) && <div className="inset row split">
+      <button className="soft" disabled={!offset} onClick={() => set(offset-50)}>Newer</button>
+      <button className="soft" disabled={!more} onClick={() => set(offset+50)}>Older</button>
+    </div>}
+    <div className="trade-foot small">Buy through Profit and turn on Investment in Sell before posting.
+      Profit counts when you collect the gold or confirm a payout in the addon. The addon matches the oldest units
+      on each character first. Returned deposits are excluded.</div>
+  </>;
+}
+
+export function InvestmentHistory() {
+  const { profile, market } = useContext(PushSettings)!;
+  const [data, show] = useState<Ledger>();
+  const [offset, set] = useState(0);
+  const [error, fail] = useState(false);
+  const [refresh, reload] = useState(0);
+  const guest = profile === "guest";
+  useEffect(() => {
+    if (guest) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    show(undefined);
+    fail(false);
+    fetch("/api/investments?market="+encodeURIComponent(market)+"&offset="+offset, {
+      signal, cache:"no-store", headers:{"X-Ledski-Profile":profile},
+    }).then(r => { if (!r.ok) throw Error(); return r.json() as Promise<Ledger>; })
+      .then(row => { if (!signal.aborted) show(row); })
+      .catch(() => { if (!signal.aborted) fail(true); });
+    return () => controller.abort();
+  }, [profile,market,offset,refresh,guest]);
+  return <section className="panel trades investments">
+    <div className="trade-head row split">
+      <div><h2>Investment history</h2><p className="small">All linked characters on this market.</p></div>
+      {!guest && <button className="soft" onClick={() => { set(0); reload(x => x+1); }}><RefreshCw size={16} /> Refresh</button>}
+    </div>
+    {data ? <HistoryView data={data} offset={offset} set={set} /> :
+      <div className="empty" role="status">{guest ? "Sign in with Discord and connect LedskiAH 1.2.0-BETA or later to see your trades." :
+        error ? "Couldn’t load history. Check your connection and refresh." : "Loading history…"}</div>}
   </section>;
 }

@@ -22,8 +22,8 @@ import {
   type Prefs,
   type History,
 } from "../lib/market";
+import { Invest, InvestmentHistory } from "./invest";
 import { Profit } from "./profit";
-import { Invest } from "./invest";
 import { afterCut } from "../lib/profit";
 import { timing } from "../lib/timing";
 import {
@@ -49,7 +49,7 @@ export type Shared = {
   open: (i: Item) => void;
 };
 export type Selection = {
-  invest?: boolean;
+  section?: "Invest" | "History";
   guide?: boolean;
   day: number;
   hour: number;
@@ -111,25 +111,26 @@ export function Planner({
   const controls = (
     <div className="row profit-nav">
       <div className="segment">
-        {["Flips", "Invest", "Buy", "Sell"].map(label => {
-          const active = label === (sel.invest ? "Invest" : sel.guide ? sell ? "Sell" : "Buy" : "Flips");
+        {["Flips", "Invest", "History", "Buy", "Sell"].map(label => {
+          const active = label === (sel.section ?? (sel.guide ? sell ? "Sell" : "Buy" : "Flips"));
           return (
             <button key={label} className={active ? "on" : ""} aria-pressed={!!active}
               onClick={() => choose({ ...sel, guide: label === "Buy" || label === "Sell", sell: label === "Sell",
-                invest: label === "Invest" })}>
+                section: label === "Invest" || label === "History" ? label : undefined })}>
               {label}
             </button>
           );
         })}
       </div>
-          <Drop value={scope} label="Item group" set={filter}>
+          {sel.section !== "History" && <Drop value={scope} label="Item group" set={filter}>
             {["Overview", "Watchlist", "Raid list"].map((s) => (
               <option key={s}>{s}</option>
             ))}
-          </Drop>
+          </Drop>}
     </div>
   );
-  if (sel.invest) return <>{controls}
+  if (sel.section === "History") return <>{controls}<InvestmentHistory key={snap.key} /></>;
+  if (sel.section === "Invest") return <>{controls}
     <Invest plan={plan.filter(r => scopeTest(r.it.id))} p={p} save={save} open={open}
       stale={stale} now={now} count={count} total={plan.length} done={done} />
   </>;

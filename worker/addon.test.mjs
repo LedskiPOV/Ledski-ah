@@ -55,7 +55,7 @@ function fixture(t) {
         bind,
         first: () => stmt.get(...args) ?? null,
         all: () => ({ results: stmt.all(...args) }),
-        run: () => ({ meta: stmt.run(...args) }),
+        run: () => /^SELECT /i.test(sql) ? { results: stmt.all(...args) } : { meta: stmt.run(...args) },
       });
       return bind();
     },
@@ -151,7 +151,7 @@ test("Sync ignores cookies, rejects missing, malformed and unknown keys, and thr
   await call("/api/addon/sync?market=bad", "GET", headers, undefined, 400);
   const initial = await call(syncPath, "GET", { ...session(2), ...headers });
   assert.deepEqual(initial, { version: 1, market, label: "EU PvP · Alliance", at: now,
-    revision: 0, prefs: empty, averages: {}, events: [], ack: {} });
+    revision: 0, prefs: empty, averages: {}, events: [], ledger: { owner:"u1", ack:{} }, ack: {} });
   const lastSync = async () => (await call(keyPath, "GET", session())).lastSync;
   assert.equal(await lastSync(), now);
   db.prepare("UPDATE addon_keys SET last_sync=?").run(now - 59999);
@@ -464,4 +464,102 @@ test("Sell reminders round trip between addon and app without changing raid quan
   const data = await call(path + "&sell=1");
   assert.ok(data.windows.length && data.windows.every(([at, price]) => at > now && price === 9000));
   assert.deepEqual((await call(path)).points, points);
+});
+
+test("Trades have a separate acknowledgement, replay safely and keep partial cost and losses", async t => {
+  const {sync,call} = fixture(t);
+  const {read,post} = await sync();
+  const events = [
+    {seq:1, id:13452, at:now-8000000, n:4, cost:20001, kind:"buy", proceeds:0},
+    {seq:2, id:13452, at:now-2000, n:2, cost:10000, kind:"sale", proceeds:15000,
+      info:{gross:15800,listed:now-7800000,sold:now-5400000,method:"notice"}},
+    {seq:3, id:13452, at:now-1000, n:1, cost:5000, kind:"manual", proceeds:3000},
+  ];
+  const path = "/api/investments?market="+market;
+  const history = () => call(path,"GET",session());
+  const upload = { ...base, owner:"u1", trades:events };
+  await post({...upload,trades:events.slice(0,1)});
+  await post({...upload,changes:[bag(9,7)]});
+  await post(upload);
+  assert.equal((await read()).ledger.ack[install],3);
+  assert.deepEqual((await read()).prefs.bag,{13452:7});
+  const r = await history();
+  assert.deepEqual(r.rows,events.slice().reverse());
+  assert.deepEqual(r.open,[{id:13452,n:1,cost:5001}]);
+  assert.equal(r.soldCost,15000);
+  assert.equal(r.proceeds,18000);
+  assert.equal(r.realized,3000);
+  await post({...upload,trades:[{...events[0],seq:4,n:1,cost:5001,kind:"remove"}]});
+  assert.deepEqual((await history()).open,[]);
+  assert.equal((await history()).realized,3000);
+  await call(path,"GET",{},undefined,401);
+  await call(path,"GET",{...session(),"X-Ledski-Profile":"u2"},undefined,409);
+  await call(path+"&offset=-2","GET",session(),undefined,400);
+  assert.deepEqual((await call(path,"GET",session(2))).rows,[]);
+  assert.deepEqual((await call("/api/investments?market=us-2-110","GET",session())).rows,[]);
+});
+
+test("Ledger rejects malformed entries, skips gaps and does not transfer another profile's history", async t => {
+  const {sync,call} = fixture(t);
+  const {read,post} = await sync();
+  const trade = {seq:1,id:13452,at:now,n:1,cost:1000,proceeds:0,kind:"buy"};
+  const send = (trades,code=200,owner="u1") => post({...base,owner,trades},code);
+  await send([trade],200,"u2");
+  await send([{...trade,seq:2}]);
+  assert.deepEqual((await read()).ledger.ack,{});
+  for (const invalid of [{seq:0},{cost:-1},{kind:"sale"},{kind:"other"},{n:0},{n:1.2},
+      {at:now+360000},{id:8410},{proceeds:8}]) await send([{...trade,...invalid}],400);
+  await send([trade,trade],400);
+  const rows = Array.from({length:100},(_,i)=>({...trade,seq:i+1}));
+  await send([...rows,trade],400);
+  await send(rows);
+  await send(rows);
+  const history = n => call("/api/investments?market="+market+"&offset="+n,"GET",session());
+  assert.equal((await history(0)).rows[0].seq,100);
+  assert.equal((await history(0)).more,true);
+  assert.equal((await history(50)).more,false);
+  assert.equal((await history(50)).rows[49].seq,1);
+  assert.equal((await read()).ledger.ack[install],100);
+});
+
+test("A first watch without an existing monitor does not delay a trade in the same upload", async t => {
+  const {sync} = fixture(t);
+  const {read,post} = await sync();
+  await post({...base,owner:"u1",changes:[watch(1,13452)],
+    trades:[{seq:1,id:13452,at:now,n:1,cost:1000,proceeds:0,kind:"buy"}]});
+  assert.equal((await read()).ledger.ack[install],1);
+});
+
+test("A competing save cannot commit trades ahead of a failed sync", async t => {
+  const {env,put,sync,call} = fixture(t);
+  const {read,post} = await sync();
+  const upload = {...base, owner:"u1", changes:[bag(1,7)],
+    trades:[{seq:1,id:13452,at:now,n:2,cost:10000,proceeds:0,kind:"buy"}]};
+  let version = 1;
+  env.DB.beforeBatch = () => put("prefs."+scope,empty,version++);
+  await post(upload,409);
+  delete env.DB.beforeBatch;
+  assert.deepEqual((await read()).ledger.ack,{});
+  await post(upload);
+  assert.equal((await read()).ledger.ack[install],1);
+  assert.equal((await call("/api/investments?market="+market,"GET",session())).rows.length,1);
+});
+
+test("Two installations keep independent sequences and a collected loss is counted once", async t => {
+  const {sync,call} = fixture(t);
+  const {read,post} = await sync();
+  const buy = {seq:1,id:13452,at:now-3*H,n:1,cost:400000,proceeds:0,kind:"buy"};
+  const sale = {seq:2,id:13452,at:now,n:1,cost:400000,proceeds:380000,kind:"sale",
+    info:{gross:400000,listed:now-3*H,sold:now-2*H,mail:now-H,method:"mail"}};
+  const other = "other12345";
+  await post({...base,owner:"u1",trades:[buy]});
+  await post({...base,owner:"u1",install:other,trades:[buy]});
+  await post({...base,owner:"u1",trades:[{...sale,info:{...sale.info,mail:now}}]},400);
+  for (let i=0;i<2;i++) await post({...base,owner:"u1",trades:[sale]});
+  const data = await call("/api/investments?market="+market,"GET",session());
+  assert.deepEqual((await read()).ledger.ack,{[install]:2,[other]:1});
+  assert.deepEqual(data.open,[{id:13452,n:1,cost:400000}]);
+  assert.deepEqual(data.rows,[sale,buy,buy]);
+  assert.equal(data.realized,-20000);
+  assert.equal(data.proceeds,380000);
 });
