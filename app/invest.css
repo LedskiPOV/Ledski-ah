@@ -1,0 +1,46 @@
+.investments .trade-head { gap: 16px; }
+.invest-controls > :is(label,div) { color: var(--muted); font-size: .875rem; display: grid; gap: 5px; min-width: 0; }
+.invest-controls select, .invest-input input { font-size: 1rem; height: 40px; }
+.invest-input input { border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 8px; padding: 8px 12px; width: 8.5rem; }
+.invest-input input[aria-invalid=true] { border-color: var(--red); }
+.invest-metrics { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); background: #101318; padding: 20px var(--pad); gap: 14px; border-block: 1px solid var(--line); }
+.invest-metrics small { margin-bottom: 4px; }
+.investments .loss, .investments .loss .money > span { color: var(--red); }
+.invest-strip { height: 6px; background: var(--line); display: flex; }
+.invest-strip span { background: var(--gold); border-right: 2px solid var(--bg); }
+.invest-strip span:nth-child(2) { background: var(--blue); }
+.invest-strip span:nth-child(3) { background: var(--green); }
+.invest-strip span:nth-child(4) { background: #b5a3ff; }
+.invest-strip span:nth-child(5) { background: #ec9667; }
+.portfolio { display: grid; align-items: center; gap: 14px; padding: 16px var(--pad); font-size: .925rem; border-top: 1px solid var(--line); }
+.portfolio { grid-template-columns: minmax(0,2fr) 1fr 1fr 1.24fr 1fr 40px; }
+.portfolio-head { color: var(--muted); font-size: .85rem; background: #111419; padding-block: 10px; }
+.portfolio .holding { text-align: left; }
+.portfolio .holding:hover strong { color: var(--gold); }
+.portfolio .position-net, .portfolio-head > span:nth-child(5) { text-align: right; }
+.portfolio .set-alert { width: 36px; min-height: 36px; padding: 0; justify-content: center; }
+.portfolio .narrow { display: none; }
+.investments summary { color: var(--gold); cursor: pointer; font-weight: 580; }
+.investments .trade-foot details { margin-top: 10px; }
+@media(max-width:1050px) {
+  .invest-metrics { grid-template-columns: repeat(3,1fr); }
+  .portfolio { font-size: .86rem; gap: 9px; }
+}
+@media(max-width:900px) {
+  .portfolio-head { display:none; }
+  .portfolio .narrow { display:block; }
+  .portfolio { grid-template-columns: 1fr 1fr 1.25fr 1fr; gap: 12px; }
+  .portfolio .holding { grid-column: 1 / 4; }
+  .portfolio .set-alert { grid-column: 4; grid-row: 1; justify-self: end; }
+}
+@media(max-width:630px) {
+  .profit-nav .segment { flex-wrap: wrap; }
+  .invest-input input { width: 100%; }
+  .invest-metrics, .portfolio { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+  .portfolio { grid-template-rows: auto auto auto; position: relative; }
+  .portfolio .holding { grid-column: 1 / -1; padding-right: 42px; }
+  .portfolio .set-alert { position: absolute; grid-column: auto; grid-row: auto; right: var(--pad); top: 16px; }
+  .portfolio > span:nth-child(3) { text-align: right; }
+  .invest-metrics { font-size: .91rem; }
+  .investments .money { gap: .18em; }
+}

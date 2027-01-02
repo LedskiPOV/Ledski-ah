@@ -23,6 +23,7 @@ import {
   type History,
 } from "../lib/market";
 import { Profit } from "./profit";
+import { Invest } from "./invest";
 import { afterCut } from "../lib/profit";
 import { timing } from "../lib/timing";
 import {
@@ -48,12 +49,24 @@ export type Shared = {
   open: (i: Item) => void;
 };
 export type Selection = {
+  invest?: boolean;
   guide?: boolean;
   day: number;
   hour: number;
   sell: boolean;
   mode: "Now" | "Week ahead" | "Pick a time";
 };
+// Histories arrive one item at a time. Reuse the hours for unchanged
+// points while Invest loads the rest of the consumables.
+const windows = new WeakMap<History, ReturnType<typeof timing>>();
+function historySlots(h: History) {
+  let slots = windows.get(h);
+  if (!slots) {
+    slots = timing(h.points);
+    windows.set(h, slots);
+  }
+  return slots;
+}
 export function Planner({
   p,
   save,
@@ -81,7 +94,7 @@ export function Planner({
         const it = byId[id],
           q = snap.quotes[id],
           h = hist[id];
-        const slots = h ? timing(h.points) : [];
+        const slots = h ? historySlots(h) : [];
         return { it, q, slots, avg: h ? reference(h.points) : null };
       }),
     [ids, snap, hist],
@@ -98,11 +111,12 @@ export function Planner({
   const controls = (
     <div className="row profit-nav">
       <div className="segment">
-        {["Flips", "Buy", "Sell"].map((label, j) => {
-          const active = j === 0 ? !sel.guide : sel.guide && sell === (j === 2);
+        {["Flips", "Invest", "Buy", "Sell"].map(label => {
+          const active = label === (sel.invest ? "Invest" : sel.guide ? sell ? "Sell" : "Buy" : "Flips");
           return (
             <button key={label} className={active ? "on" : ""} aria-pressed={!!active}
-              onClick={() => choose({ ...sel, guide: j !== 0, sell: j === 2 })}>
+              onClick={() => choose({ ...sel, guide: label === "Buy" || label === "Sell", sell: label === "Sell",
+                invest: label === "Invest" })}>
               {label}
             </button>
           );
@@ -115,6 +129,10 @@ export function Planner({
           </Drop>
     </div>
   );
+  if (sel.invest) return <>{controls}
+    <Invest plan={plan.filter(r => scopeTest(r.it.id))} p={p} save={save} open={open}
+      stale={stale} now={now} count={count} total={plan.length} done={done} />
+  </>;
   if (!sel.guide) return (
     <>
       {controls}

@@ -37,6 +37,7 @@ import {
   type Snapshot,
   type Hit,
 } from "../lib/market";
+import { consumable } from "../lib/invest";
 import { PushSettings } from "./reminder";
 import { premium } from "../lib/economy";
 import { PriceCheck } from "./economy";
@@ -386,6 +387,10 @@ function Companion({ profile, loginAvailable }: AccountState) {
     if (params.get("tab") === "raid") setTab(2);
     if (params.get("tab") === "alerts") setTab(3);
     if (params.get("tab") === "profit" || params.get("tab") === "planner") setTab(1);
+    if (params.get("tab") === "invest") {
+      setTab(1);
+      setSel(s => ({ ...s, invest: true }));
+    }
     const id = Number(params.get("item"));
     if (byId[id]) {
       select(byId[id]);
@@ -532,6 +537,7 @@ function Companion({ profile, loginAvailable }: AccountState) {
   };
   const tracked = Object.keys(p.watch).map(Number);
   const planner = useMemo(() => {
+    if (sel.invest) return items.filter(consumable).map(i => i.id);
     const bagIds = Object.keys(p.bag).map(Number);
     const mats = snap
       ? breakdown(snap.quotes, p.bag, p.modes, p.professions ?? {})
@@ -548,7 +554,7 @@ function Companion({ profile, loginAvailable }: AccountState) {
         ...items.slice(0, 22).map((i) => i.id),
       ]),
     ];
-  }, [p, it, snap, featured]);
+  }, [p, it, snap, featured, sel.invest]);
   const wanted =
     tab === 1 ? planner : tab === 3 ? tracked : tab === 0 ? [it.id] : [];
   const sig = wanted.join(",");
@@ -710,7 +716,7 @@ function Companion({ profile, loginAvailable }: AccountState) {
                   key={j}
                   className={tab === j ? "current" : ""}
                   onClick={() => {
-                    if (j === 1) setSel({ ...sel, guide: false });
+                    if (j === 1) setSel({ ...sel, guide: false, invest: false });
                     change(j);
                   }}
                 >
